@@ -1,0 +1,849 @@
+@page "/jobrequestcars/detail/{Id:int}"
+@using CarAllowedWeb.Dtos
+@using CarAllowedWeb.Models
+@inject HttpClient _http 
+@inject IHttpClientFactory _httpClientFactory
+@inject IJSRuntime JS
+@inject NavigationManager navManager
+
+<PageTitle>รายละเอียดการขออนุญาตใช้รถยนต์</PageTitle>
+
+@if (isLoading)
+{
+    <div class="loading-overlay">
+        <div class="loading-content">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">กำลังโหลด...</span>
+            </div>
+            <p class="loading-text mt-3">กำลังโหลดข้อมูล...</p>
+        </div>
+    </div>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="fas fa-exclamation-circle me-2"></i>
+        <strong>ผิดพลาด!</strong> @errorMessage
+        <button type="button" class="btn-close" @onclick="GoBack"></button>
+    </div>
+}
+else if (jobRequestCar == null)
+{
+    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+        <i class="fas fa-exclamation-triangle me-2"></i>
+        <strong>ไม่พบข้อมูล!</strong> ไม่พบรายการที่ต้องการดู
+        <button type="button" class="btn-close" @onclick="GoBack"></button>
+    </div>
+}
+else
+{
+    <!-- Header Section -->
+    @* <div class="page-header">
+        <div class="header-content">
+            <div class="header-left">
+                <h1 class="page-title">
+                    <i class="fas fa-file-alt text-primary me-2"></i>
+                    รายละเอียดการขออนุญาตใช้รถยนต์
+                </h1>
+                <p class="page-subtitle">เลขที่รับ: @jobRequestCar.Id</p>
+            </div>
+            <div class="header-right">
+                <button class="btn btn-outline-light me-2" @onclick="GoBack">
+                    <i class="fas fa-arrow-left me-2"></i>
+                    กลับ
+                </button>
+                <button class="btn btn-warning me-2" @onclick="EditItem">
+                    <i class="fas fa-edit me-2"></i>
+                    แก้ไข
+                </button>
+                <button class="btn btn-primary" @onclick="PrintItem">
+                    <i class="fas fa-print me-2"></i>
+                    พิมพ์
+                </button>
+            </div>
+        </div>
+    </div> *@
+
+    <!-- Main Content -->
+    <div class="container-fluid">
+        <div class="row">
+            <!-- Left Column - Main Information -->
+            <div class="col-lg-8 mb-4">
+                <div class="card detail-card">
+                    <div class="card-header bg-primary text-white">
+                        <h5 class="mb-0">
+                            <i class="fas fa-info-circle me-2"></i>
+                              ข้อมูลการขออนุญาต
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <!-- Basic Information -->
+                            <div class="col-md-6 mb-3">
+                                <div class="info-group">
+                                    <h5 class="section-title">
+                                        <i class="fas fa-user me-2"></i>ข้อมูลผู้ขอ
+                                    </h5>
+                                    <label class="info-label" style="font-size: 1.1rem;">ผู้ขอใช้รถยนต์ :  @jobRequestCar.Requester</label>
+                                    @* <div class="info-value" style="font-size: 1.5rem;">@jobRequestCar.Requester</div> *@
+                                </div>
+                                <div class="info-group">
+                                    <label class="info-label" style="font-size: 1.1rem;">ตำแหน่ง :  @jobRequestCar.Position</label>
+                                    @* <div class="info-value">
+                                        <span class="badge bg-info">@jobRequestCar.DepartmentId</span>
+                                    </div> *@
+                                </div>
+                                <div class="info-group">
+                                    <label class="info-label" style="font-size: 1.1rem;">หน่วยงาน :  @jobRequestCar.DepartmentId</label>
+                                    @* <div class="info-value">
+                                        <span class="badge bg-info">@jobRequestCar.DepartmentId</span>
+                                    </div> *@
+                                </div>
+                                <div class="info-group">
+                                    <label class="info-label" style="font-size: 1.1rem;">พร้อมด้วย :  @jobRequestCar.AlongWith</label>
+                                </div>
+                                <div class="info-group">
+                                    <label class="info-label" style="font-size: 1.1rem;">เบอร์ติดต่อ :  @jobRequestCar.Tel</label>
+                                    @* <label class="info-label">เบอร์ติดต่อ</label>
+                                    <div class="info-value">
+                                        <i class="fas fa-phone me-2 text-success"></i>
+                                        @jobRequestCar.Tel
+                                    </div> *@
+                                </div>
+                            </div>
+
+                            <!-- Request Information -->
+                            <div class="col-md-6 mb-3">
+                                <h5 class="section-title">
+                                    <i class="fas fa-calendar-alt me-2" ></i>ข้อมูลการขออนุญาต
+                                </h5>
+                                @* <div class="info-group">
+                                    <label class="info-label" style="font-size: 1.1rem;">เลขที่รับ :  @jobRequestCar.Id</label> *@
+                                    @* <div class="info-value">
+                                        <span class="badge bg-dark">@jobRequestCar.Id</span>
+                                    </div> *@
+                                @* </div> *@
+                                <div class="info-group">
+                                    <label class="info-label"  style="font-size: 1.1rem;">วันที่ขออนุญาต :  
+                                        @if (jobRequestCar.DateNow != default)
+                                        {
+                                            <text>@jobRequestCar.DateNow.Day @GetThaiMonth(jobRequestCar.DateNow.Month) @GetShortThaiYear(jobRequestCar.DateNow)</text>
+                                            if (jobRequestCar.TimeNow != default)
+                                            {
+                                                <text> เวลา @GetThaiTimeFormat24H(jobRequestCar.TimeNow)</text>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <text>ไม่ระบุ</text>
+                                        }
+                                    </label>
+                                    @* <div class="info-value">
+                                        @if (jobRequestCar.DateNow != default)
+                                        {
+                                            <text>@jobRequestCar.DateNow.Day @GetThaiMonth(jobRequestCar.DateNow.Month) @GetShortThaiYear(jobRequestCar.DateNow)</text>
+                                            if (jobRequestCar.StartTime != default)
+                                            {
+                                                <text> เวลา @GetThaiTimeFormat24H(jobRequestCar.StartTime)</text>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <text>ไม่ระบุ</text>
+                                        }
+                                    </div> *@
+                                </div>
+                                <div class="info-group">
+                                    <label class="info-label" style="font-size: 1.1rem;">สถานะ :  
+                                     @{
+                                        var status = GetStatusInfo(jobRequestCar);
+                                    }
+                                        @status.Text
+                                    </label>
+                                    @* <div class="info-value">
+                                        @{
+                                            var status = GetStatusInfo(jobRequestCar);
+                                        }
+                                        <span class="status-badge @status.Class">
+                                            <i class="@status.Icon me-1"></i>
+                                            @status.Text
+                                        </span>
+                                    </div> *@
+                                </div>
+                                <div class="info-group">
+                                    <label class="info-label" style="font-size: 1.1rem;">เพื่อ : @jobRequestCar.For </label>
+                                </div>
+                                <div class="info-group">
+                                    <label class="info-label" style="font-size: 1.1rem;">สถานที่ให้ไปรับ : @jobRequestCar.Location 
+                                            @if (jobRequestCar.LocationTime != default)
+                                            {
+                                                <text> เวลา @GetThaiTimeFormat24H(jobRequestCar.LocationTime)</text>
+                                            }
+                                     </label>
+                                </div>
+                                
+                            </div>
+
+                            <!-- Route Information -->
+                            <div class="col-12 mb-3">
+                                <h5 class="section-title">
+                                    <i class="fas fa-route me-2"></i>เส้นทางการเดินทาง
+                                </h5>
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="info-group">
+                                            <label class="info-label" style="font-size: 1.1rem;">สถานที่ไปรับ :  @jobRequestCar.Origin</label>
+                                            @* <div class="info-value">
+                                                <i class="fas fa-map-marker-alt me-2 text-danger"></i>
+                                                @jobRequestCar.Origin
+                                            </div> *@
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="info-group">
+                                            <label class="info-label" style="font-size: 1.1rem;">สถานที่วิ่งงาน :   @jobRequestCar.Destination</label>
+                                            @* <div class="info-value">
+                                                <i class="fas fa-flag-checkered me-2 text-success"></i>
+                                                @jobRequestCar.Destination
+                                            </div> *@
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="info-group">
+                                            <label class="info-label" style="font-size: 1.1rem;">อำเภอ/เขต :  @jobRequestCar.District</label>
+                                            @* <div class="info-value">
+                                                <i class="fas fa-map-marker-alt me-2 text-danger"></i>
+                                                @jobRequestCar.Origin
+                                            </div> *@
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="info-group">
+                                            <label class="info-label" style="font-size: 1.1rem;">จังหวัด :   @jobRequestCar.Province</label>
+                                            @* <div class="info-value">
+                                                <i class="fas fa-flag-checkered me-2 text-success"></i>
+                                                @jobRequestCar.Destination
+                                            </div> *@
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Date & Time Information -->
+                            <div class="col-12 mb-3">
+                                <h5 class="section-title">
+                                    <i class="fas fa-clock me-2"></i>วันที่และเวลา
+                                </h5>
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <div class="info-group">
+                                            <label class="info-label" style="font-size: 1.1rem;">วันที่ไป :  
+                                                @if (jobRequestCar.StartDate != default)
+                                                {
+                                                    @jobRequestCar.StartDate.Day   @GetThaiMonth(jobRequestCar.StartDate.Month)   @GetShortThaiYear(jobRequestCar.StartDate)
+                                                }
+                                                else
+                                                {
+                                                    <text>ไม่ระบุ</text>
+                                                }  เวลาออก  
+                                                @if (jobRequestCar.StartTime != default)
+                                                {
+                                                       @GetThaiTimeFormat24H(jobRequestCar.StartTime)
+                                                }
+                                                else
+                                                {
+                                                    <text>ไม่ระบุ</text>
+                                                }
+
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="info-group">
+                                            <label class="info-label" style="font-size: 1.1rem;">วันที่กลับ :   
+                                            @if (jobRequestCar.EndDate != default)
+                                            {
+                                                @jobRequestCar.EndDate.Day   @GetThaiMonth(jobRequestCar.EndDate.Month)   @GetShortThaiYear(jobRequestCar.EndDate)
+                                            }
+                                            else
+                                            {
+                                                <text>ไม่ระบุ</text>
+                                            }   เวลากลับ   @if (jobRequestCar.EndTime != default)
+                                            {
+                                                  @GetThaiTimeFormat24H(jobRequestCar.EndTime)
+                                            }
+                                            else
+                                            {
+                                                <text>ไม่ระบุ</text>
+                                            }
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                          
+
+                            <!-- Vehicle & Passenger Information -->
+                            <div class="col-12 mb-3">
+                                <h5 class="section-title">
+                                    <i class="fas fa-car me-2"></i>ข้อมูลรถและผู้โดยสาร
+                                </h5>
+                                <div class="row">
+                                    <div class="col-md-4">
+                                        <div class="info-group">
+                                            <label class="info-label" style="font-size: 1.1rem;">ผู้โดยสาร :  @jobRequestCar.NumPer คน</label>
+                                            @* <div class="info-value">
+                                                <i class="fas fa-users me-2 text-info"></i>
+                                                @jobRequestCar.NumPer คน
+                                            </div> *@
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="info-group">
+                                            <label class="info-label" style="font-size: 1.1rem;">เจ้าหน้าที่ขับรถ :  @if (jobRequestCar.ImageEmp != null)
+                                                {
+                                                    @jobRequestCar.ImageEmp.Name
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">
+                                                        ยังไม่ได้เลือก
+                                                    </span>
+                                                }</label>
+                                            @* <div class="info-value">
+                                                @if (jobRequestCar.ImageEmp != null)
+                                                {
+                                                    <i class="fas fa-user-tie me-2 text-success"></i>
+                                                    @jobRequestCar.ImageEmp.Name
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">
+                                                        <i class="fas fa-user-slash me-2"></i>
+                                                        ยังไม่ได้เลือก
+                                                    </span>
+                                                }
+                                            </div> *@
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <div class="info-group">
+                                            <label class="info-label" style="font-size: 1.1rem;">รถที่ใช้ : @if (jobRequestCar.Garage != null)
+                                                {
+                                                    @jobRequestCar.Garage.CarRegistration
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">
+                                                        ยังไม่ได้เลือก
+                                                    </span>
+                                                }</label>
+                                            @* <div class="info-value">
+                                                @if (jobRequestCar.Garage != null)
+                                                {
+                                                    <i class="fas fa-car me-2 text-warning"></i>
+                                                    @jobRequestCar.Garage.CarRegistration
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">
+                                                        <i class="fas fa-car me-2"></i>
+                                                        ยังไม่ได้เลือก
+                                                    </span>
+                                                }
+                                            </div> *@
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Note -->
+                            @if (!string.IsNullOrEmpty(jobRequestCar.Note))
+                            {
+                                <div class="col-12 mb-3">
+                                    <h5 class="section-title">
+                                        <i class="fas fa-sticky-note me-2"></i>หมายเหตุ
+                                    </h5>
+                                    <div class="info-group">
+                                        <div class="note-content p-3 bg-light rounded">
+                                            @jobRequestCar.Note
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+
+                            <!-- Additional Information -->
+                            @* @if (jobRequestCar.JobStatus != null)
+                            {
+                                <div class="col-12">
+                                    <h6 class="section-title">
+                                        <i class="fas fa-history me-2"></i>ข้อมูลเพิ่มเติม
+                                    </h6>
+                                    <div class="row">
+                                        <div class="col-md-6">
+                                            <div class="info-group">
+                                                <label class="info-label">สถานะ</label>
+                                                <div class="info-value">
+                                                    @jobRequestCar.JobStatus.Status
+                                                </div>
+                                            </div>
+                                        </div> *@
+                                        @* <div class="col-md-6">
+                                            <div class="info-group">
+                                                <label class="info-label">วันที่อัปเดต</label>
+                                                <div class="info-value">
+                                                    @if (jobRequestCar.JobStatus.UpdatedDate.HasValue)
+                                                    {
+                                                        @jobRequestCar.JobStatus.UpdatedDate.Value.ToString("dd/MM/yyyy HH:mm")
+                                                    }
+                                                </div>
+                                            </div>
+                                        </div> *@
+                                    @* </div>
+                                </div>
+                            } *@
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column - Attachments and Actions -->
+            <div class="col-lg-4 mb-4">
+                <!-- Attachments Section -->
+                @if (jobRequestCar.ImageFiles != null && jobRequestCar.ImageFiles.Any())
+                {
+                    <div class="card mb-4">
+                        <div class="card-header bg-info text-white">
+                            <h5 class="mb-0">
+                                <i class="fas fa-paperclip me-2"></i>
+                                ไฟล์แนบ (@jobRequestCar.ImageFiles.Count)
+                            </h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="attachments-list">
+                                @foreach (var file in jobRequestCar.ImageFiles)
+                                {
+                                    <div class="attachment-item mb-2">
+                                        <div class="d-flex align-items-center">
+                                            <div class="attachment-icon me-3">
+                                                <i class="fas @GetFileIcon(file.FileName) fa-2x"></i>
+                                            </div>
+                                            <div class="attachment-info flex-grow-1">
+                                                <div class="attachment-name">@file.FileName</div>
+                                                @if (file.ImageFile != null)
+                                                {
+                                                    <small class="text-muted">@FormatFileSize(file.ImageFile.Length)</small>
+                                                }
+                                            </div>
+                                            <div class="attachment-actions">
+                                                <button class="btn btn-sm btn-outline-primary" 
+                                                        @onclick="() => DownloadFile(file.Id, file.FileName)"
+                                                        title="ดาวน์โหลด">
+                                                    <i class="fas fa-download"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                <!-- Action Buttons -->
+                <div class="card">
+                    <div class="card-header bg-secondary text-white">
+                        <h5 class="mb-0">
+                            <i class="fas fa-cogs me-2"></i>
+                            การดำเนินการ
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="d-grid gap-2">
+                            <button class="btn btn-warning btn-lg" @onclick="EditItem">
+                                <i class="fas fa-edit me-2"></i>
+                                แก้ไขรายการ
+                            </button>
+                            <button class="btn btn-danger btn-lg" @onclick="ConfirmDelete">
+                                <i class="fas fa-trash me-2"></i>
+                                ลบรายการ
+                            </button>
+                            <button class="btn btn-primary btn-lg" @onclick="PrintItem">
+                                <i class="fas fa-print me-2"></i>
+                                พิมพ์เอกสาร
+                            </button>
+                            <button class="btn btn-outline-secondary btn-lg" @onclick="GoBack">
+                                <i class="fas fa-arrow-left me-2"></i>
+                                กลับสู่หน้าหลัก
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Status History -->
+               @* @if (jobRequestCar.JobStatus != null)
+                {
+                    <div class="card mt-4">
+                        <div class="card-header bg-dark text-white">
+                            <h5 class="mb-0">
+                                <i class="fas fa-history me-2"></i>
+                                ประวัติสถานะ
+                            </h5>
+                        </div>
+                        <div class="card-body">
+                            <ul class="timeline">
+                                <li class="timeline-item">
+                                    <div class="timeline-badge bg-primary">
+                                        <i class="fas fa-plus"></i>
+                                    </div>
+                                    <div class="timeline-panel">
+                                        <div class="timeline-heading">
+                                            <h6 class="timeline-title">สร้างรายการ</h6>
+                                            <small class="text-muted">
+                                                @if (jobRequestCar.DateNow != default)
+                                                {
+                                                    @jobRequestCar.DateNow.ToString("dd/MM/yyyy")
+                                                }
+                                                else
+                                                {
+                                                    <text>ไม่ระบุวันที่</text>
+                                                }
+                                            </small>
+                                        </div>
+                                        <div class="timeline-body">
+                                            <p>รายการถูกสร้างขึ้นโดยระบบ</p>
+                                        </div>
+                                    </div>
+                                </li> *@
+                                @* @if (jobRequestCar.JobStatus.UpdatedDate.HasValue)
+                                {
+                                    <li class="timeline-item">
+                                        <div class="timeline-badge bg-success">
+                                            <i class="fas fa-check"></i>
+                                        </div>
+                                        <div class="timeline-panel">
+                                            <div class="timeline-heading">
+                                                <h6 class="timeline-title">อัปเดตสถานะ</h6>
+                                                <small class="text-muted">
+                                                    @jobRequestCar.JobStatus.UpdatedDate.Value.ToString("dd/MM/yyyy HH:mm")
+                                                </small>
+                                            </div>
+                                            <div class="timeline-body">
+                                                <p>เปลี่ยนสถานะเป็น: <strong>@jobRequestCar.JobStatus.Status</strong></p>
+                                            </div>
+                                        </div>
+                                    </li>
+                                } *@
+                            @* </ul>
+                        </div>
+                    </div>
+                } *@
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private JobRequestCar? jobRequestCar;
+    private bool isLoading = true;
+    private string? errorMessage;
+    
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadJobRequestCar();
+    }
+
+     private async Task LoadJobRequestCar()
+    {
+        try
+        {
+            isLoading = true;
+            errorMessage = null;
+            StateHasChanged();
+
+            var client = _httpClientFactory.CreateClient("BackEnd");
+            var response = await client.GetAsync($"api/JobRequest/{Id}");
+            
+            if (response.IsSuccessStatusCode)
+            {
+                jobRequestCar = await response.Content.ReadFromJsonAsync<JobRequestCar>();
+                
+                // ตรวจสอบค่า date ที่อาจเป็น default
+                if (jobRequestCar != null)
+                {
+                    // Log ข้อมูลเพื่อ debug
+                    Console.WriteLine($"Loaded JobRequestCar ID: {jobRequestCar.Id}");
+                    Console.WriteLine($"StartDate: {jobRequestCar.StartDate}");
+                    Console.WriteLine($"EndDate: {jobRequestCar.EndDate}");
+                    Console.WriteLine($"DateNow: {jobRequestCar.DateNow}");
+                }
+            }
+            else if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                errorMessage = "ไม่พบรายการที่ต้องการดู";
+            }
+            else
+            {
+                errorMessage = "ไม่สามารถโหลดข้อมูลได้ กรุณาลองใหม่อีกครั้ง";
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            errorMessage = "ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้";
+            Console.WriteLine($"HTTP Error: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาดในการโหลดข้อมูล: {ex.Message}";
+            Console.WriteLine($"Error: {ex.Message}");
+            Console.WriteLine($"Stack Trace: {ex.StackTrace}");
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+
+    private void GoBack()
+    {
+        navManager.NavigateTo("/jobrequestcars");
+    }
+
+    private void EditItem()
+    {
+        if (jobRequestCar != null)
+        {
+            navManager.NavigateTo($"/jobrequestcars/edit/{jobRequestCar.Id}");
+        }
+    }
+
+    private async Task PrintItem()
+    {
+        if (jobRequestCar != null)
+        {
+            await JS.InvokeVoidAsync("window.open", $"/print/jobrequest/{jobRequestCar.Id}", "_blank");
+        }
+    }
+
+    private async Task ConfirmDelete()
+    {
+        var result = await JS.InvokeAsync<bool>("Swal.fire", new
+        {
+            title = "ยืนยันการลบ",
+            text = "คุณแน่ใจว่าต้องการลบรายการนี้? การดำเนินการนี้ไม่สามารถย้อนกลับได้",
+            icon = "warning",
+            showCancelButton = true,
+            confirmButtonText = "ใช่, ลบเลย",
+            cancelButtonText = "ยกเลิก",
+            confirmButtonColor = "#d33",
+            cancelButtonColor = "#3085d6"
+        });
+
+        if (result)
+        {
+            await DeleteItem();
+        }
+    }
+
+    private async Task DeleteItem()
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("BackEnd");
+            var response = await client.DeleteAsync($"api/JobRequest/{Id}");
+            
+            if (response.IsSuccessStatusCode)
+            {
+                await JS.InvokeVoidAsync("Swal.fire", new
+                {
+                    title = "สำเร็จ!",
+                    text = "ลบรายการเรียบร้อยแล้ว",
+                    icon = "success",
+                    confirmButtonText = "ตกลง"
+                });
+                
+                GoBack();
+            }
+            else
+            {
+                await JS.InvokeVoidAsync("Swal.fire", new
+                {
+                    title = "ผิดพลาด!",
+                    text = "ไม่สามารถลบรายการได้",
+                    icon = "error",
+                    confirmButtonText = "ตกลง"
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            await JS.InvokeVoidAsync("Swal.fire", new
+            {
+                title = "ข้อผิดพลาด",
+                text = $"เกิดข้อผิดพลาด: {ex.Message}",
+                icon = "error",
+                confirmButtonText = "ตกลง"
+            });
+        }
+    }
+
+    private string GetFileIcon(string fileName)
+    {
+        var extension = Path.GetExtension(fileName).ToLower();
+        return extension switch
+        {
+            ".pdf" => "fa-file-pdf",
+            ".doc" or ".docx" => "fa-file-word",
+            ".xls" or ".xlsx" => "fa-file-excel",
+            ".jpg" or ".jpeg" or ".png" or ".gif" => "fa-file-image",
+            ".zip" or ".rar" => "fa-file-archive",
+            _ => "fa-file"
+        };
+    }
+
+    private string FormatFileSize(long fileSize)
+    {
+        if (fileSize < 1024)
+            return $"{fileSize} B";
+        else if (fileSize < 1024 * 1024)
+            return $"{(fileSize / 1024.0):0.##} KB";
+        else
+            return $"{(fileSize / (1024.0 * 1024.0)):0.##} MB";
+    }
+
+    private (string Text, string Class, string Icon) GetStatusInfo(JobRequestCar item)
+    {
+        var status = item.JobStatus?.Status ?? "รอดำเนินการ";
+        
+        return status switch
+        {
+            "อนุมัติแล้ว" or "Approved" => ("อนุมัติแล้ว", "status-approved", "fas fa-check-circle"),
+            "ปฏิเสธ" or "Rejected" => ("ปฏิเสธ", "status-rejected", "fas fa-times-circle"),
+            "รอดำเนินการ" or "Pending" => ("รอดำเนินการ", "status-pending", "fas fa-hourglass-half"),
+            "ร่าง" or "Draft" => ("ร่าง", "status-draft", "fas fa-edit"),
+            "กำลังดำเนินการ" => ("กำลังดำเนินการ", "status-inprogress", "fas fa-spinner"),
+            "เสร็จสิ้น" => ("เสร็จสิ้น", "status-completed", "fas fa-flag-checkered"),
+            _ => (status, "status-unknown", "fas fa-question-circle")
+        };
+    }
+
+    private string GetThaiMonth(int month)
+    {
+        return month switch
+        {
+            1 => "ม.ค.",
+            2 => "ก.พ.",
+            3 => "มี.ค.",
+            4 => "เม.ย.",
+            5 => "พ.ค.",
+            6 => "มิ.ย.",
+            7 => "ก.ค.",
+            8 => "ส.ค.",
+            9 => "ก.ย.",
+            10 => "ต.ค.",
+            11 => "พ.ย.",
+            12 => "ธ.ค.",
+            _ => month.ToString()
+        };
+    }
+
+        private string GetThaiTimeFormat24H(TimeOnly time)
+    {
+        if (time == default) return "ไม่ระบุ";
+        return $"{time.Hour:00}:{time.Minute:00} น.";
+    }
+
+    private string GetShortThaiYear(DateOnly date)
+    {
+        if (date == default) return "";
+        var thaiYear = date.Year + 543;
+        return thaiYear.ToString().Substring(2);
+    }
+
+    private async Task DownloadFile(int fileId, string fileName)
+    {
+        try
+        {
+            // แสดง loading
+            await JS.InvokeVoidAsync("showLoading", "กำลังดาวน์โหลดไฟล์...");
+            
+            var client = _httpClientFactory.CreateClient("BackEnd");
+            
+            // สร้าง URL สำหรับดาวน์โหลด
+            var downloadUrl = $"api/JobRequest/DownloadFile/{fileId}";
+            
+            // ดาวน์โหลดไฟล์
+            var response = await client.GetAsync(downloadUrl);
+            
+            if (response.IsSuccessStatusCode)
+            {
+                // ดึงข้อมูลไฟล์เป็น byte array
+                var fileBytes = await response.Content.ReadAsByteArrayAsync();
+                
+                // ดึง Content-Type
+                var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+                
+                // ใช้ JavaScript เพื่อดาวน์โหลด
+                await JS.InvokeVoidAsync("downloadFileFromBytes", fileName, fileBytes, contentType);
+                
+                // แสดงข้อความสำเร็จ
+                await JS.InvokeVoidAsync("Swal.fire", new
+                {
+                    title = "สำเร็จ!",
+                    text = "ดาวน์โหลดไฟล์เรียบร้อย",
+                    icon = "success",
+                    timer = 1500,
+                    showConfirmButton = false
+                });
+            }
+            else
+            {
+                var errorContent = await response.Content.ReadAsStringAsync();
+                Console.WriteLine($"Download failed: {response.StatusCode}, {errorContent}");
+                
+                await JS.InvokeVoidAsync("Swal.fire", new
+                {
+                    title = "ดาวน์โหลดล้มเหลว",
+                    text = "ไม่สามารถดาวน์โหลดไฟล์ได้",
+                    icon = "error",
+                    confirmButtonText = "ตกลง"
+                });
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            Console.WriteLine($"HTTP Error: {ex.Message}");
+            await JS.InvokeVoidAsync("Swal.fire", new
+            {
+                title = "เชื่อมต่อล้มเหลว",
+                text = "ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้",
+                icon = "error",
+                confirmButtonText = "ตกลง"
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}");
+            await JS.InvokeVoidAsync("Swal.fire", new
+            {
+                title = "ข้อผิดพลาด",
+                text = $"เกิดข้อผิดพลาด: {ex.Message}",
+                icon = "error",
+                confirmButtonText = "ตกลง"
+            });
+        }
+        finally
+        {
+            // ซ่อน loading
+            await JS.InvokeVoidAsync("hideLoading");
+        }
+    }
+}

@@ -1,0 +1,510 @@
+@page "/ccc"
+@using System.Text.Json
+@inject HttpClient Http
+@inject IJSRuntime JSRuntime
+
+<!-- สมมติว่าเรามีรายการ JobRequestCar ใน List -->
+@if (jobRequestCars != null)
+{
+    @* @foreach (var item in jobRequestCars) *@
+    @* { *@
+        <button class="btn yellow custom-save-btn" @onclick="() => ShowModalEdit(18)">แก้ไข</button>
+    @* } *@
+}
+
+<div class="modal fade @(showModalEdit ? "show d-block" : "")" id="editJobRequestCarModal" tabindex="-1" role="dialog" aria-labelledby="editJobRequestCarModalLabel" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="editJobRequestCarModalLabel">แก้ไขข้อมูลการขอใช้รถ</h5>
+                <button type="button" class="btn-close" @onclick="HideModalEdit" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editForm">
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">ผู้ขอใช้รถ<span class="text-danger">*</span></label>
+                            <input type="text" @bind="jobRequestCarDto.Requester" class="form-control" />
+                            <span class="text-danger">@GetValidationMessage("Requester")</span>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">หน่วยงาน<span class="text-danger">*</span></label>
+                            <input type="text" @bind="jobRequestCarDto.DepartmentId" class="form-control" />
+                            <span class="text-danger">@GetValidationMessage("DepartmentId")</span>
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">ต้นทาง<span class="text-danger">*</span></label>
+                            <input type="text" @bind="jobRequestCarDto.Origin" class="form-control" />
+                            <span class="text-danger">@GetValidationMessage("Origin")</span>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">ปลายทาง<span class="text-danger">*</span></label>
+                            <input type="text" @bind="jobRequestCarDto.Destination" class="form-control" />
+                            <span class="text-danger">@GetValidationMessage("Destination")</span>
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-md-3">
+                            <label class="form-label">วันที่เริ่ม<span class="text-danger">*</span></label>
+                            <!-- ใช้ DateTime สำหรับ input type="date" -->
+                            <input type="date" @bind="startDate" @bind:format="yyyy-MM-dd" class="form-control" />
+                            <span class="text-danger">@GetValidationMessage("StartDate")</span>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">เวลาเริ่ม<span class="text-danger">*</span></label>
+                            <!-- ใช้ DateTime สำหรับ input type="time" ด้วย -->
+                            <input type="time" @bind="startTime" @bind:format="HH:mm" class="form-control" />
+                            <span class="text-danger">@GetValidationMessage("StartTime")</span>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">วันที่สิ้นสุด<span class="text-danger">*</span></label>
+                            <input type="date" @bind="endDate" @bind:format="yyyy-MM-dd" class="form-control" />
+                            <span class="text-danger">@GetValidationMessage("EndDate")</span>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">เวลาสิ้นสุด<span class="text-danger">*</span></label>
+                            <input type="time" @bind="endTime" @bind:format="HH:mm" class="form-control" />
+                            <span class="text-danger">@GetValidationMessage("EndTime")</span>
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label">จำนวนคน</label>
+                            <input type="number" @bind="jobRequestCarDto.NumPer" class="form-control" min="0" />
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label">เบอร์ติดต่อ<span class="text-danger">*</span></label>
+                            <input type="tel" @bind="jobRequestCarDto.Tel" class="form-control" />
+                            <span class="text-danger">@GetValidationMessage("Tel")</span>
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-12">
+                            <label class="form-label">หมายเหตุ</label>
+                            <textarea @bind="jobRequestCarDto.Note" class="form-control" rows="3"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-12">
+                            <label class="form-label">รูปภาพ</label>
+                            <InputFile multiple 
+                                     OnChange="HandleFileSelected" 
+                                     class="form-control" 
+                                     accept="image/*" />
+                            <small class="text-muted">สามารถเลือกได้หลายไฟล์ (รองรับรูปภาพเท่านั้น)</small>
+                            
+                            @if (selectedFiles != null && selectedFiles.Count > 0)
+                            {
+                                <div class="mt-2">
+                                    <h6>ไฟล์ที่เลือก:</h6>
+                                    <ul class="list-unstyled">
+                                        @foreach (var file in selectedFiles)
+                                        {
+                                            <li>@file.Name (@file.Size bytes)</li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-primary" @onclick="UpdateJobRequestCar" disabled="@isSaving">
+                    @if (isSaving)
+                    {
+                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                        <span>กำลังบันทึก...</span>
+                    }
+                    else
+                    {
+                        <span>บันทึก</span>
+                    }
+                </button>
+                <button class="btn btn-secondary" @onclick="HideModalEdit" disabled="@isSaving">ยกเลิก</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        @errorMessage
+        <button type="button" class="btn-close" @onclick="ClearError"></button>
+    </div>
+}
+
+@if (!string.IsNullOrEmpty(successMessage))
+{
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        @successMessage
+        <button type="button" class="btn-close" @onclick="ClearSuccess"></button>
+    </div>
+}
+
+@code {
+    // ตัวแปรสำหรับจัดการข้อมูล
+    private List<JobRequestCarModel>? jobRequestCars;
+    private bool showModalEdit = false;
+    private bool isSaving = false;
+    private int currentId;
+    private JobRequestCarModel? jobRequestCarDb;
+    private JobRequestCarUpDto jobRequestCarDto = new();
+    private List<IBrowserFile>? selectedFiles;
+    private string? errorMessage;
+    private string? successMessage;
+    private Dictionary<string, string> validationErrors = new();
+    
+    // ตัวแปรสำหรับ bind วันที่และเวลาเป็น DateTime
+    private DateTime startDate = DateTime.Today;
+    private DateTime startTime = DateTime.Today; // ใช้ DateTime สำหรับ time ด้วย
+    private DateTime endDate = DateTime.Today;
+    private DateTime endTime = DateTime.Today;
+
+    // โหลดข้อมูลเมื่อ Component ถูก initialize
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadJobRequestCars();
+    }
+
+    // เมธอดโหลดรายการ JobRequestCar
+    private async Task LoadJobRequestCars()
+    {
+        try
+        {
+            jobRequestCars = await Http.GetFromJsonAsync<List<JobRequestCarModel>>("api/JobRequest/GetAllDay1");
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาดในการโหลดข้อมูล: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    // เมธอดสำหรับเปิด Modal แก้ไข
+    private async Task ShowModalEdit(int id)
+    {
+        try
+        {
+            currentId = id;
+            errorMessage = null;
+            successMessage = null;
+            validationErrors.Clear();
+            selectedFiles = null;
+
+            // ดึงข้อมูลปัจจุบันจาก API
+            jobRequestCarDb = await Http.GetFromJsonAsync<JobRequestCarModel>($"api/JobRequest/{id}");
+
+            if (jobRequestCarDb != null)
+            {
+                // Map ข้อมูลจาก Model ไปยัง DTO
+                jobRequestCarDto = new JobRequestCarUpDto
+                {
+                    Requester = jobRequestCarDb.Requester,
+                    DepartmentId = jobRequestCarDb.DepartmentId,
+                    Origin = jobRequestCarDb.Origin,
+                    Destination = jobRequestCarDb.Destination,
+                    StartDate = jobRequestCarDb.StartDate,
+                    StartTime = jobRequestCarDb.StartTime,
+                    EndDate = jobRequestCarDb.EndDate,
+                    EndTime = jobRequestCarDb.EndTime,
+                    NumPer = jobRequestCarDb.NumPer,
+                    Tel = jobRequestCarDb.Tel,
+                    Note = jobRequestCarDb.Note
+                };
+
+                // กำหนดค่าเริ่มต้นสำหรับ input fields
+                if (!string.IsNullOrEmpty(jobRequestCarDb.StartDate))
+                {
+                    if (DateTime.TryParse(jobRequestCarDb.StartDate, out var parsedStartDate))
+                    {
+                        startDate = parsedStartDate;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(jobRequestCarDb.StartTime))
+                {
+                    // สร้าง DateTime จากเวลา
+                    if (TimeSpan.TryParse(jobRequestCarDb.StartTime, out var timeSpan))
+                    {
+                        startTime = DateTime.Today.Add(timeSpan);
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(jobRequestCarDb.EndDate))
+                {
+                    if (DateTime.TryParse(jobRequestCarDb.EndDate, out var parsedEndDate))
+                    {
+                        endDate = parsedEndDate;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(jobRequestCarDb.EndTime))
+                {
+                    // สร้าง DateTime จากเวลา
+                    if (TimeSpan.TryParse(jobRequestCarDb.EndTime, out var timeSpan))
+                    {
+                        endTime = DateTime.Today.Add(timeSpan);
+                    }
+                }
+            }
+
+            showModalEdit = true;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาดในการโหลดข้อมูล: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    private void HideModalEdit()
+    {
+        showModalEdit = false;
+        jobRequestCarDto = new();
+        selectedFiles = null;
+        validationErrors.Clear();
+        StateHasChanged();
+    }
+
+    // เมธอดจัดการการเลือกไฟล์
+    private void HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        selectedFiles = e.GetMultipleFiles().ToList();
+        jobRequestCarDto.ImageFiles = selectedFiles;
+        StateHasChanged();
+    }
+
+    // เมธอดตรวจสอบความถูกต้อง
+    private bool ValidateForm()
+    {
+        validationErrors.Clear();
+
+        // ตรวจสอบ Requester
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Requester))
+            validationErrors["Requester"] = "ต้องระบุผู้ขอใช้รถ";
+
+        // ตรวจสอบ DepartmentId
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.DepartmentId))
+            validationErrors["DepartmentId"] = "ต้องระบุหน่วยงาน";
+
+        // ตรวจสอบ Origin
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Origin))
+            validationErrors["Origin"] = "ต้องระบุต้นทาง";
+
+        // ตรวจสอบ Destination
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Destination))
+            validationErrors["Destination"] = "ต้องระบุปลายทาง";
+
+        // ตั้งค่าวันที่และเวลาจาก DateTime controls
+        jobRequestCarDto.StartDate = startDate.ToString("yyyy-MM-dd");
+        jobRequestCarDto.StartTime = startTime.ToString("HH:mm");
+        jobRequestCarDto.EndDate = endDate.ToString("yyyy-MM-dd");
+        jobRequestCarDto.EndTime = endTime.ToString("HH:mm");
+
+        // ตรวจสอบวันที่และเวลาว่าตรรกะถูกต้องหรือไม่
+        var startDateTime = new DateTime(startDate.Year, startDate.Month, startDate.Day, 
+                                         startTime.Hour, startTime.Minute, 0);
+        var endDateTime = new DateTime(endDate.Year, endDate.Month, endDate.Day, 
+                                       endTime.Hour, endTime.Minute, 0);
+
+        if (endDateTime <= startDateTime)
+        {
+            validationErrors["EndDate"] = "วันที่และเวลาสิ้นสุดต้องมากกว่าวันที่และเวลาเริ่มต้น";
+        }
+
+        // ตรวจสอบ Tel
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Tel))
+            validationErrors["Tel"] = "ต้องระบุเบอร์ติดต่อ";
+
+        // ตรวจสอบ NumPer ให้เป็นค่าที่ถูกต้อง
+        if (jobRequestCarDto.NumPer.HasValue && jobRequestCarDto.NumPer.Value < 0)
+            jobRequestCarDto.NumPer = 0;
+
+        return !validationErrors.Any();
+    }
+
+    private string? GetValidationMessage(string fieldName)
+    {
+        return validationErrors.ContainsKey(fieldName) ? validationErrors[fieldName] : null;
+    }
+
+    // เมธอดอัพเดทข้อมูล
+    private async Task UpdateJobRequestCar()
+    {
+        if (!ValidateForm())
+        {
+            StateHasChanged();
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            // สร้าง FormData สำหรับส่งไฟล์
+            using var formData = new MultipartFormDataContent();
+
+            // เพิ่มข้อมูลแบบฟิลด์ธรรมดา
+            formData.Add(new StringContent(jobRequestCarDto.Requester ?? ""), "Requester");
+            formData.Add(new StringContent(jobRequestCarDto.DepartmentId ?? ""), "DepartmentId");
+            formData.Add(new StringContent(jobRequestCarDto.Origin ?? ""), "Origin");
+            formData.Add(new StringContent(jobRequestCarDto.Destination ?? ""), "Destination");
+            formData.Add(new StringContent(jobRequestCarDto.StartDate ?? ""), "StartDate");
+            formData.Add(new StringContent(jobRequestCarDto.StartTime ?? ""), "StartTime");
+            formData.Add(new StringContent(jobRequestCarDto.EndDate ?? ""), "EndDate");
+            formData.Add(new StringContent(jobRequestCarDto.EndTime ?? ""), "EndTime");
+            formData.Add(new StringContent((jobRequestCarDto.NumPer ?? 0).ToString()), "NumPer");
+            formData.Add(new StringContent(jobRequestCarDto.Tel ?? ""), "Tel");
+            formData.Add(new StringContent(jobRequestCarDto.Note ?? ""), "Note");
+
+            // เพิ่มไฟล์รูปภาพ
+            if (selectedFiles != null && selectedFiles.Count > 0)
+            {
+                foreach (var file in selectedFiles)
+                {
+                    var fileContent = new StreamContent(file.OpenReadStream());
+                    fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
+                    formData.Add(fileContent, "ImageFiles", file.Name);
+                }
+            }
+
+            // ส่งคำขอ PUT ไปยัง API
+            var response = await Http.PutAsync($"api/JobRequest/UpdateJobRequestCar/{currentId}", formData);
+
+            if (response.IsSuccessStatusCode)
+            {
+                try
+                {
+                    var result = await response.Content.ReadFromJsonAsync<ApiResponse<JobRequestCarModel>>();
+                    if (result != null)
+                    {
+                        successMessage = result.Message ?? "อัพเดทข้อมูลสำเร็จ";
+                        // รีเฟรชข้อมูลในหน้า
+                        await LoadJobRequestCars();
+                        HideModalEdit();
+                    }
+                }
+                catch (JsonException)
+                {
+                    // ถ้าไม่สามารถ parse JSON ได้ แต่ response สำเร็จ
+                    successMessage = "อัพเดทข้อมูลสำเร็จ";
+                    await LoadJobRequestCars();
+                    HideModalEdit();
+                }
+            }
+            else
+            {
+                var errorContent = await response.Content.ReadAsStringAsync();
+                errorMessage = $"เกิดข้อผิดพลาด: {response.StatusCode}";
+                
+                // พยายามดึงข้อความ error จาก response
+                try
+                {
+                    var errorResponse = JsonSerializer.Deserialize<ErrorResponse>(errorContent);
+                    if (errorResponse != null && !string.IsNullOrEmpty(errorResponse.Message))
+                    {
+                        errorMessage = errorResponse.Message;
+                    }
+                }
+                catch
+                {
+                    // ถ้าไม่สามารถ parse ได้ ให้ใช้ error content เดิม
+                }
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            errorMessage = $"ข้อผิดพลาดในการเชื่อมต่อ: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาด: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ClearError()
+    {
+        errorMessage = null;
+        StateHasChanged();
+    }
+
+    private void ClearSuccess()
+    {
+        successMessage = null;
+        StateHasChanged();
+    }
+
+// คลาสสำหรับรับ Response จาก API
+public class ApiResponse<T>
+{
+    public string? Message { get; set; }
+    public T? Data { get; set; }
+}
+
+// คลาสสำหรับรับ Error Response
+public class ErrorResponse
+{
+    public string? Message { get; set; }
+}
+
+// ปรับปรุง Model ให้ตรงกับ API
+public class JobRequestCarModel
+{
+    public int Id { get; set; }
+    public string Requester { get; set; } = string.Empty;
+    public string DepartmentId { get; set; } = string.Empty;
+    public string Origin { get; set; } = string.Empty;
+    public string Destination { get; set; } = string.Empty;
+    public string StartDate { get; set; } = string.Empty;
+    public string StartTime { get; set; } = string.Empty;
+    public string EndDate { get; set; } = string.Empty;
+    public string EndTime { get; set; } = string.Empty;
+    public int NumPer { get; set; }
+    public string Tel { get; set; } = string.Empty;
+    public string Note { get; set; } = string.Empty;
+    public List<JobImageModel>? ImageFiles { get; set; }
+}
+
+public class JobImageModel
+{
+    public int Id { get; set; }
+    public string FileName { get; set; } = string.Empty;
+    public byte[]? ImageFile { get; set; }
+    public int OpNoteDetailId { get; set; }
+}
+
+public class JobRequestCarUpDto
+{
+    public string? Requester { get; set; }
+    public string? DepartmentId { get; set; }
+    public string? Origin { get; set; }
+    public string? Destination { get; set; }
+    public string? StartDate { get; set; }
+    public string? StartTime { get; set; }
+    public string? EndDate { get; set; }
+    public string? EndTime { get; set; }
+    public int? NumPer { get; set; }
+    public string? Tel { get; set; }
+    public string? Note { get; set; }
+    public List<IBrowserFile>? ImageFiles { get; set; }
+}
+}

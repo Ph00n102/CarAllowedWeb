@@ -1,0 +1,2344 @@
+@page "/jobrequestcars"
+@using CarAllowedWeb.Dtos
+@using CarAllowedWeb.Models
+@using CarAllowedWeb.Services
+@using System.Net.Http.Headers
+@using System.Text.Json
+@inject HttpClient _http 
+@inject IHttpClientFactory _httpClientFactory
+@inject IJSRuntime JS
+@inject NavigationManager navManager
+@implements IAsyncDisposable
+@inject JobRequestHubService hubService
+@inject JobDistributeService distributeHubService 
+
+<PageTitle>รายการขออนุญาตใช้รถยนต์</PageTitle>
+
+<!-- Header Section -->
+<div class="page-header2">
+    <div class="header-top">
+        <div class="title-wrap">
+            <div class="title-icon">
+                <i class="fas fa-car"></i>
+            </div>
+            <div>
+                <h1 class="page-title2">รายการขออนุญาตใช้รถยนต์</h1>
+                <div class="page-subtitle2">จัดการข้อมูลการขออนุญาตใช้รถยนต์ทั้งหมด</div>
+            </div>
+        </div>
+
+        <div class="header-actions">
+            <div class="hub-chips">
+                <div class="hub-chip @(hubService.IsConnected ? "ok" : "bad")" title="@hubService.ConnectionStatus">
+                    <span class="dot"></span>
+                    <span class="label">JobHub</span>
+                    <span class="value">@(hubService.IsConnected ? "Connected" : "Disconnected")</span>
+                </div>
+
+                <div class="hub-chip @(distributeHubService.IsConnected ? "ok" : "bad")" title="@distributeHubService.ConnectionStatus">
+                    <span class="dot"></span>
+                    <span class="label">DistributeHub</span>
+                    <span class="value">@(distributeHubService.IsConnected ? "Connected" : "Disconnected")</span>
+                </div>
+            </div>
+
+            <div class="action-row">
+                <button class="btn btn-light btn-pill" @onclick="RefreshData" title="รีเฟรชข้อมูล">
+                    <i class="fas fa-sync-alt me-1"></i> รีเฟรช
+                </button>
+
+                <button class="btn btn-success btn-pill" @onclick="GoToAddPage">
+                    <i class="fas fa-plus-circle me-1"></i> เพิ่มรายการใหม่
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat2">
+            <div class="stat-ico bg-soft-primary"><i class="fas fa-file-alt"></i></div>
+            <div class="stat-meta">
+                <div class="stat-num">@(jobRequestCars?.Count ?? 0)</div>
+                <div class="stat-lbl">ทั้งหมด</div>
+            </div>
+        </div>
+
+        <div class="stat2">
+            <div class="stat-ico bg-soft-warning"><i class="fas fa-clock"></i></div>
+            <div class="stat-meta">
+                <div class="stat-num">@todayCount</div>
+                <div class="stat-lbl">วันนี้</div>
+            </div>
+        </div>
+
+        <div class="stat2">
+            <div class="stat-ico bg-soft-success"><i class="fas fa-check-circle"></i></div>
+            <div class="stat-meta">
+                <div class="stat-num">@approvedCount</div>
+                <div class="stat-lbl">อนุมัติแล้ว</div>
+            </div>
+        </div>
+
+        <div class="stat2">
+            <div class="stat-ico bg-soft-info"><i class="fas fa-hourglass-half"></i></div>
+            <div class="stat-meta">
+                <div class="stat-num">@pendingCount</div>
+                <div class="stat-lbl">รอดำเนินการ</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Loading State -->
+@if (isLoading)
+{
+    <div class="loading-overlay">
+        <div class="loading-content">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">กำลังโหลด...</span>
+            </div>
+            <p class="loading-text mt-3">กำลังโหลดข้อมูล...</p>
+            <p class="loading-subtext">กรุณารอสักครู่</p>
+        </div>
+    </div>
+}
+
+<!-- Error State -->
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="fas fa-exclamation-circle me-2"></i>
+        <strong>ผิดพลาด!</strong> @errorMessage
+        <button type="button" class="btn-close" @onclick="ClearError"></button>
+    </div>
+}
+
+<!-- Empty State -->
+@if (!isLoading && string.IsNullOrEmpty(errorMessage) && (jobRequestCars == null || !jobRequestCars.Any()))
+{
+    <div class="empty-state">
+        <div class="empty-icon">
+            <i class="fas fa-car fa-4x text-muted"></i>
+        </div>
+        <h3 class="empty-title">ไม่พบข้อมูลรายการขออนุญาตใช้รถยนต์</h3>
+        <p class="empty-description">
+            ยังไม่มีรายการขออนุญาตใช้รถยนต์ในระบบ<br>
+            คุณสามารถเพิ่มรายการแรกได้ทันที
+        </p>
+        <button class="btn btn-primary btn-lg mt-3" @onclick="GoToAddPage">
+            <i class="fas fa-plus me-2"></i>
+            เพิ่มรายการแรก
+        </button>
+    </div>
+}
+
+<!-- Data Table -->
+@if (!isLoading && string.IsNullOrEmpty(errorMessage) && jobRequestCars != null && jobRequestCars.Any())
+{
+    <div class="data-section">
+        <!-- Search and Filter Section (Mobile) -->
+        @* <div class="mobile-filter-section d-lg-none mb-3">
+            <div class="card">
+                <div class="card-body">
+                    <div class="row g-2">
+                        <div class="col-12">
+                            <div class="input-group search-box">
+                                <span class="input-group-text">
+                                    <i class="fas fa-search"></i>
+                                </span>
+                                <input type="text" class="form-control" placeholder="ค้นหา..." 
+                                       @bind="searchText" @bind:event="oninput" />
+                                @if (!string.IsNullOrEmpty(searchText))
+                                {
+                                    <button class="btn btn-outline-secondary" @onclick="ClearSearch">
+                                        <i class="fas fa-times"></i>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <select class="form-select form-select-sm" @bind="selectedStatus">
+                                <option value="">สถานะทั้งหมด</option>
+                                <option value="Pending">รออนุมัติ</option>
+                                <option value="Approved">อนุมัติแล้ว</option>
+                                <option value="Rejected">ปฏิเสธ</option>
+                                <option value="Draft">ร่าง</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <select class="form-select form-select-sm" @bind="sortBy">
+                                <option value="DateDesc">ใหม่ล่าสุด</option>
+                                <option value="DateAsc">เก่าที่สุด</option>
+                                <option value="Department">แผนก</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div> *@
+
+        <!-- Search and Filter Section (Desktop) -->
+        @* <div class="desktop-filter-section d-none d-lg-block mb-3">
+            <div class="card">
+                <div class="card-body">
+                    <div class="row g-3 align-items-end">
+                        <div class="col-md-4">
+                            <label class="form-label">ค้นหา</label>
+                            <div class="input-group search-box">
+                                <span class="input-group-text">
+                                    <i class="fas fa-search"></i>
+                                </span>
+                                <input type="text" class="form-control" placeholder="ค้นหาจากหมายเหตุ, แผนก, ผู้ขอ..." 
+                                       @bind="searchText" @bind:event="oninput" />
+                                @if (!string.IsNullOrEmpty(searchText))
+                                {
+                                    <button class="btn btn-outline-secondary" @onclick="ClearSearch">
+                                        <i class="fas fa-times"></i>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">สถานะ</label>
+                            <select class="form-select" @bind="selectedStatus">
+                                <option value="">สถานะทั้งหมด</option>
+                                <option value="Pending">รออนุมัติ</option>
+                                <option value="Approved">อนุมัติแล้ว</option>
+                                <option value="Rejected">ปฏิเสธ</option>
+                                <option value="Draft">ร่าง</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">เรียงตาม</label>
+                            <select class="form-select" @bind="sortBy">
+                                <option value="DateDesc">วันที่ใหม่ล่าสุด</option>
+                                <option value="DateAsc">วันที่เก่าที่สุด</option>
+                                <option value="Department">แผนก/ฝ่าย</option>
+                                <option value="Status">สถานะ</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2 text-end">
+                            <button class="btn btn-outline-secondary w-100" @onclick="ClearFilters">
+                                <i class="fas fa-filter-circle-xmark me-2"></i>
+                                ล้างตัวกรอง
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div> *@
+
+        <!-- Mobile Card View -->
+        <div class="mobile-card-view d-lg-none">
+            @foreach (var item in filteredJobRequestCars)
+            {
+                var status = GetStatusInfo(item);
+                <div class="card mb-3">
+                    <div class="card-body">
+                        <div class="row g-2">
+                            @* <div class="col-6">
+                                <small class="text-muted">เลขที่รับ</small>
+                                <div class="fw-bold">@item.Id</div>
+                            </div> *@
+                            <div class="col-6">
+                                <small class="text-muted">วันที่ขออนุญาต</small>
+                                <div class="fw-bold">
+                                    @item.DateNow.Day @GetThaiMonth(item.DateNow.Month) @GetShortThaiYear(item.DateNow)
+                                </div>
+                            </div>
+                            <div class="col-12 mt-2">
+                                <small class="text-muted">เส้นทาง</small>
+                                <div class="fw-bold">
+                                    @item.Origin → @item.Destination
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">วันที่ไป</small>
+                                <div class="fw-bold">
+                                    @item.StartDate.Day @GetThaiMonth(item.StartDate.Month) @GetShortThaiYear(item.StartDate)
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">วันที่กลับ</small>
+                                <div class="fw-bold">
+                                    @item.EndDate.Day @GetThaiMonth(item.EndDate.Month) @GetShortThaiYear(item.EndDate)
+                                </div>
+                            </div>
+                            @* <div class="col-6">
+                                <small class="text-muted">ผู้โดยสาร</small>
+                                <div class="fw-bold">@item.NumPer คน</div>
+                            </div> *@
+                            <div class="col-6">
+                                <small class="text-muted">สถานะ</small>
+                                <span class="badge @status.Class">
+                                    @status.Text
+                                </span>
+                            </div>
+                            @if (item.ImageEmp != null)
+                            {
+                                <div class="col-6">
+                                    <small class="text-muted">คนขับ</small>
+                                    <div class="fw-bold">@item.ImageEmp.Name</div>
+                                </div>
+                            }
+                            @if (item.Garage != null)
+                            {
+                                <div class="col-6">
+                                    <small class="text-muted">รถ</small>
+                                    <div class="fw-bold">@item.Garage.CarRegistration</div>
+                                </div>
+                            }
+                            @if (!string.IsNullOrEmpty(item.Note))
+                            {
+                                <div class="col-12 mt-2">
+                                    <small class="text-muted">หมายเหตุ</small>
+                                    <div class="text-truncate" title="@item.Note">
+                                        @(item.Note.Length > 50 ? item.Note.Substring(0, 50) + "..." : item.Note)
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                        <div class="action-buttons mt-3">
+                            <button class="btn btn-sm btn-action btn-view" 
+                                    @onclick="() => ViewDetails(item.Id)"
+                                    title="ดูรายละเอียด">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                            <button class="btn btn-sm btn-action btn-edit" 
+                                    @onclick="() => ShowModalEdit(item.Id)"
+                                    title="แก้ไข">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button class="btn btn-sm btn-action btn-delete" 
+                                    @onclick="() => ConfirmDelete(item.Id)"
+                                    title="ยกเลิก">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                            <button class="btn btn-sm btn-action btn-print" 
+                                    @onclick="() => PrintOpNote(item.Id)"
+                                    title="พิมพ์">
+                                <i class="fas fa-print"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <!-- Desktop Table View -->
+        <div class="desktop-table-view d-none d-lg-block">
+            <div class="card table-card">
+                <div class="card-body" style="height: 100%; display: flex; flex-direction: column;">
+                    <div class="table-responsive" style="flex: 1; overflow-y: auto; max-height: 600px;">
+                        <table class="table table-hover" style="min-width: 1200px;">
+                            <thead>
+                                <tr class="table-header">
+                                    @* <th class="text-center" style="width:8%; white-space: normal; line-height: 1.2;">
+                                        <div>เลขที่รับ</div>
+                                    </th> *@
+                                    <th class="text-center" style="width:9%; white-space: normal; line-height: 1.2;">
+                                        <div>วันที่ขอ<br>อนุญาต</div>
+                                    </th>
+                                    <th class="text-center" style="width:17%; white-space: normal; line-height: 1.2;">
+                                        <div>สถานที่<br>ไปรับ</div>
+                                    </th>
+                                    <th class="text-center" style="width:17%; white-space: normal; line-height: 1.2;">
+                                        <div>สถานที่<br>วิ่งงาน</div>
+                                    </th>
+                                    <th class="text-center" style="width:10%; white-space: normal; line-height: 1.2;">
+                                        <div>วันที่ไป</div>
+                                    </th>
+                                    <th class="text-center" style="width:10%; white-space: normal; line-height: 1.2;">
+                                        <div>วันที่กลับ</div>
+                                    </th>
+                                    @* <th class="text-center" style="width:5%; white-space: normal; line-height: 1.2;">
+                                        <div>ผู้โดยสาร<br>/คน</div>
+                                    </th> *@
+                                    <th class="text-center" style="width:15%; white-space: normal; line-height: 1.2;">
+                                        <div>เจ้าหน้าที่ขับรถ</div>
+                                    </th>
+                                    <th class="text-center" style="width:8%; white-space: normal; line-height: 1.2;">
+                                        <div>รถที่ใช้</div>
+                                    </th>
+                                    @* <th class="text-center" style="width:10%; white-space: normal; line-height: 1.2;">
+                                        <div>หมายเหตุ</div>
+                                    </th> *@
+                                    <th class="text-center" style="width:10%; white-space: normal; line-height: 1.2;">
+                                        <div>สถานะ</div>
+                                    </th>
+                                    <th class="text-center" style="white-space: nowrap; line-height: 1.2;">
+                                        <div>การดำเนินการ</div>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in filteredJobRequestCars)
+                                {
+                                    <tr class="table-row">
+                                        @* <td class="text-center align-middle">
+                                            <span class="index-number">@item.Id</span>
+                                        </td> *@
+                                        <td class="text-center align-middle">
+                                            <div class="date-display">
+                                                <span class="date-day">@item.DateNow.Day</span>
+                                                <div class="date-month-year">
+                                                    <span class="date-month">@GetThaiMonth(item.DateNow.Month) @GetShortThaiYear(item.StartDate)</span>
+                                                    <span class="date-year">@GetThaiTimeFormat24H(item.StartTime)</span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="align-middle">
+                                            <span class="department-badge">
+                                                @item.Origin
+                                            </span>
+                                        </td>
+                                        <td class="align-middle">
+                                            <span class="department-badge">
+                                                @item.Destination
+                                            </span>
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            <div class="date-display">
+                                                <span class="date-day">@item.StartDate.Day</span>
+                                                <div class="date-month-year">
+                                                    <span class="date-month">@GetThaiMonth(item.StartDate.Month) @GetShortThaiYear(item.StartDate)</span>
+                                                    <span class="date-year">@GetThaiTimeFormat24H(item.StartTime)</span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            <div class="date-display">
+                                                <span class="date-day">@item.EndDate.Day</span>
+                                                <div class="date-month-year">
+                                                    <span class="date-month">@GetThaiMonth(item.EndDate.Month) @GetShortThaiYear(item.EndDate)</span>
+                                                    <span class="date-year">@GetThaiTimeFormat24H(item.EndTime)</span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        @* <td class="text-center align-middle">
+                                            <span class="department-badge">
+                                                @item.NumPer
+                                            </span>
+                                        </td> *@
+                                        <td class="align-middle">
+                                            @if (item.ImageEmp != null && !string.IsNullOrEmpty(item.ImageEmp.Name))
+                                            {
+                                                <span class="driver-info">
+                                                    <i class="fas fa-user-tie me-1"></i>
+                                                    @item.ImageEmp.Name
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">
+                                                    <i class="fas fa-user-slash me-1"></i>
+                                                    ยังไม่ได้เลือก
+                                                </span>
+                                            }
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            @if (item.Garage != null && !string.IsNullOrEmpty(item.Garage.CarRegistration))
+                                            {
+                                                <span class="car-info">
+                                                    <i class="fas fa-car me-1"></i>
+                                                    @item.Garage.CarRegistration
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">
+                                                    <i class="fas fa-car me-1"></i>
+                                                    ยังไม่ได้เลือก
+                                                </span>
+                                            }
+                                        </td>
+                                        @* <td class="align-middle">
+                                            <div class="note-container">
+                                                @if (!string.IsNullOrEmpty(item.Note))
+                                                {
+                                                    <div class="note-text" title="@item.Note">
+                                                        @(item.Note.Length > 40 ? item.Note.Substring(0, 40) + "..." : item.Note)
+                                                    </div>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">
+                                                        ไม่มีหมายเหตุ
+                                                    </span>
+                                                }
+                                            </div>
+                                        </td> *@
+                                        <td class="text-center align-middle">
+                                            @{
+                                                var status = GetStatusInfo(item);
+                                            }
+                                            <span class="status-badge @status.Class">
+                                                <i class="@status.Icon me-1"></i>
+                                                @status.Text
+                                            </span>
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            <div class="action-buttons">
+                                                <button class="btn btn-action btn-view" 
+                                                        @onclick="() => ViewDetails(item.Id)"
+                                                        title="ดูรายละเอียด">
+                                                    <i class="fas fa-eye"></i>
+                                                </button>
+                                                <button class="btn btn-action btn-edit" 
+                                                        @onclick="() => ShowModalEdit(item.Id)"
+                                                        title="แก้ไข">
+                                                    <i class="fas fa-edit"></i>
+                                                </button>
+                                                <button class="btn btn-action btn-delete" 
+                                                        @onclick="() => ConfirmDelete(item.Id)"
+                                                        title="ยกเลิก">
+                                                    <i class="fas fa-trash"></i>
+                                                </button>
+                                                <button class="btn btn-action btn-print" 
+                                                        @onclick="() => PrintOpNote(item.Id)"
+                                                        title="พิมพ์">
+                                                    <i class="fas fa-print"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Pagination -->
+                    @if (totalPages > 1)
+                    {
+                        <div class="pagination-container" style="position: sticky; bottom: 0; background: white; z-index: 15; border-top: 1px solid #e9ecef; padding: 1rem;">
+                            <div class="pagination-info">
+                                แสดง @((currentPage - 1) * pageSize + 1)-@Math.Min(currentPage * pageSize, totalItems) จากทั้งหมด @totalItems รายการ
+                            </div>
+                            <nav aria-label="Page navigation">
+                                <ul class="pagination justify-content-center">
+                                    <li class="page-item @(currentPage == 1 ? "disabled" : "")">
+                                        <button class="page-link" @onclick="() => ChangePage(1)">
+                                            <i class="fas fa-angle-double-left"></i>
+                                        </button>
+                                    </li>
+                                    <li class="page-item @(currentPage == 1 ? "disabled" : "")">
+                                        <button class="page-link" @onclick="() => ChangePage(currentPage - 1)">
+                                            <i class="fas fa-angle-left"></i>
+                                        </button>
+                                    </li>
+                                    
+                                    @for (int i = startPage; i <= endPage; i++)
+                                    {
+                                        <li class="page-item @(i == currentPage ? "active" : "")">
+                                            <button class="page-link" @onclick="() => ChangePage(i)">@i</button>
+                                        </li>
+                                    }
+                                    
+                                    <li class="page-item @(currentPage == totalPages ? "disabled" : "")">
+                                        <button class="page-link" @onclick="() => ChangePage(currentPage + 1)">
+                                            <i class="fas fa-angle-right"></i>
+                                        </button>
+                                    </li>
+                                    <li class="page-item @(currentPage == totalPages ? "disabled" : "")">
+                                        <button class="page-link" @onclick="() => ChangePage(totalPages)">
+                                            <i class="fas fa-angle-double-right"></i>
+                                        </button>
+                                    </li>
+                                </ul>
+                            </nav>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Mobile Pagination -->
+        @if (totalPages > 1)
+        {
+            <div class="mobile-pagination d-lg-none">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-12 text-center mb-2">
+                                <small class="text-muted">
+                                    แสดง @((currentPage - 1) * pageSize + 1)-@Math.Min(currentPage * pageSize, totalItems) จากทั้งหมด @totalItems รายการ
+                                </small>
+                            </div>
+                            <div class="col-12">
+                                <nav aria-label="Page navigation">
+                                    <ul class="pagination justify-content-center mb-0">
+                                        <li class="page-item @(currentPage == 1 ? "disabled" : "")">
+                                            <button class="page-link" @onclick="() => ChangePage(1)">
+                                                <i class="fas fa-angle-double-left"></i>
+                                            </button>
+                                        </li>
+                                        <li class="page-item @(currentPage == 1 ? "disabled" : "")">
+                                            <button class="page-link" @onclick="() => ChangePage(currentPage - 1)">
+                                                <i class="fas fa-angle-left"></i>
+                                            </button>
+                                        </li>
+                                        
+                                        <li class="page-item">
+                                            <button class="page-link" style="min-width: 80px;">
+                                                หน้า @currentPage/@totalPages
+                                            </button>
+                                        </li>
+                                        
+                                        <li class="page-item @(currentPage == totalPages ? "disabled" : "")">
+                                            <button class="page-link" @onclick="() => ChangePage(currentPage + 1)">
+                                                <i class="fas fa-angle-right"></i>
+                                            </button>
+                                        </li>
+                                        <li class="page-item @(currentPage == totalPages ? "disabled" : "")">
+                                            <button class="page-link" @onclick="() => ChangePage(totalPages)">
+                                                <i class="fas fa-angle-double-right"></i>
+                                            </button>
+                                        </li>
+                                    </ul>
+                                </nav>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+    <div class="modal fade @(showModalEdit ? "show d-block" : "")" id="editJobRequestCarModal" tabindex="-1" role="dialog" aria-labelledby="editJobRequestCarModalLabel" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="editJobRequestCarModalLabel">แก้ไขข้อมูลการขอใช้รถ</h5>
+                    <button type="button" class="btn-close" @onclick="HideModalEdit" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="editForm">
+                        <div class="row mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label">ผู้ขอใช้รถ<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.Requester" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("Requester")</span>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">ตำแหน่ง<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.Position" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("Position")</span>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">หน่วยงาน<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.DepartmentId" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("DepartmentId")</span>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label">พร้อมด้วย<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.AlongWith" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("AlongWith")</span>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">เพื่อ<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.For" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("For")</span>
+                            </div>
+                        </div>
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label">ต้นทาง<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.Origin" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("Origin")</span>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">ปลายทาง<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.Destination" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("Destination")</span>
+                            </div>
+                        </div>
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label">อำเภอ<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.District" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("District")</span>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">จังหวัด<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.Province" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("Province")</span>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3">
+                            <div class="col-md-3">
+                                <label class="form-label">วันที่เริ่ม<span class="text-danger">*</span></label>
+                                <!-- ใช้ DateTime สำหรับ input type="date" -->
+                                <input type="date" @bind="startDate" @bind:format="yyyy-MM-dd" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("StartDate")</span>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">เวลาเริ่ม<span class="text-danger">*</span></label>
+                                <input type="time" value="@startTime.ToString("HH:mm")" 
+                                    @oninput="@((ChangeEventArgs e) => OnStartTimeChanged(e))" 
+                                    class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("StartTime")</span>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">วันที่สิ้นสุด<span class="text-danger">*</span></label>
+                                <input type="date" @bind="endDate" @bind:format="yyyy-MM-dd" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("EndDate")</span>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">เวลาสิ้นสุด<span class="text-danger">*</span></label>
+                                <input type="time" value="@endTime.ToString("HH:mm")" 
+                                    @oninput="@((ChangeEventArgs e) => OnEndTimeChanged(e))" 
+                                    class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("EndTime")</span>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3">
+                            <div class="col-md-3">
+                                <label class="form-label">จำนวนคน</label>
+                                <input type="number" @bind="jobRequestCarDto.NumPer" class="form-control" min="0" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">เบอร์ติดต่อ<span class="text-danger">*</span></label>
+                                <input type="tel" @bind="jobRequestCarDto.Tel" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("Tel")</span>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">สถาที่รับ<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.Location" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("Location")</span>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">เวลาที่รับ<span class="text-danger">*</span></label>
+                                <input type="time" value="@locationTime.ToString("HH:mm")" 
+                                    @oninput="@((ChangeEventArgs e) => OnNowTimeChanged(e))" 
+                                    class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("LocationTime")</span>
+                            </div>
+                        </div>
+                        @* <div class="row mb-6">
+                            <div class="col-md-4">
+                                <label class="form-label">สถาที่รับ<span class="text-danger">*</span></label>
+                                <input type="text" @bind="jobRequestCarDto.Location" class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("Location")</span>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">เวลาที่รับ<span class="text-danger">*</span></label>
+                                <input type="time" value="@locationTime.ToString("HH:mm")" 
+                                    @oninput="@((ChangeEventArgs e) => OnNowTimeChanged(e))" 
+                                    class="form-control" />
+                                <span class="text-danger">@GetValidationMessage("LocationTime")</span>
+                            </div>
+                        </div> *@
+
+                        <div class="row mb-3">
+                            <div class="col-12">
+                                <label class="form-label">หมายเหตุ</label>
+                                <textarea @bind="jobRequestCarDto.Note" class="form-control" rows="3"></textarea>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3">
+                            <div class="col-12">
+                                <label class="form-label">รูปภาพ</label>
+                                <InputFile multiple 
+                                        OnChange="HandleFileSelected" 
+                                        class="form-control" 
+                                        accept="image/*" />
+                                <small class="text-muted">สามารถเลือกได้หลายไฟล์ (รองรับรูปภาพเท่านั้น)</small>
+                                
+                               @if (selectedFiles != null && selectedFiles.Count > 0)
+                                {
+                                    <div class="mt-2">
+                                        <h6>ไฟล์ที่เลือก (@selectedFiles.Count):</h6>
+                                        <div class="selected-files-container">
+                                            @foreach (var file in selectedFiles)
+                                            {
+                                                <div class="selected-file-item">
+                                                    <i class="fas fa-file-image text-primary me-2"></i>
+                                                    <span class="file-name">@file.Name</span>
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-primary" @onclick="UpdateJobRequestCar" disabled="@isSaving">
+                        @if (isSaving)
+                        {
+                            <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                            <span>กำลังบันทึก...</span>
+                        }
+                        else
+                        {
+                            <span>บันทึก</span>
+                        }
+                    </button>
+                    <button class="btn btn-secondary" @onclick="HideModalEdit" disabled="@isSaving">ยกเลิก</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            @errorMessage
+            <button type="button" class="btn-close" @onclick="ClearError1"></button>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+            @successMessage
+            <button type="button" class="btn-close" @onclick="ClearSuccess"></button>
+        </div>
+    } *@
+}
+
+@code {
+ private List<JobRequestCar>? jobRequestCars = new();
+    private List<JobRequestCar> filteredJobRequestCars = new();
+    private bool isLoading = true;
+    private bool showModaledit = false;
+    private string? errorMessage;
+    
+    // Stats
+    private int todayCount = 0;
+    private int approvedCount = 0;
+    private int pendingCount = 0;
+    
+    // Filter and Pagination
+    private string searchText = "";
+    private string selectedStatus = "";
+    private string sortBy = "DateDesc";
+    private int currentPage = 1;
+    private int pageSize = 10;
+    private int totalItems = 0;
+    private int totalPages = 0;
+    private int startPage = 1;
+    private int endPage = 1;
+
+    // เพิ่มตัวแปรสำหรับ notifications รวม
+    private List<string> allNotifications = new();
+    
+    // ตัวแปรสำหรับ tracking Hub connections
+    private bool isJobRequestHubConnected = false;
+    private bool isJobDistributeHubConnected = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // 1) subscribe jobRequestHub
+            hubService.OnChange += HandleJobRequestHubChange;
+            hubService.OnJobRequestsUpdated += HandleHubDataChanged; // ✅ ใช้อันเดียวรวม
+
+            // 2) subscribe distributeHub
+            distributeHubService.OnChange += HandleJobDistributeHubChange;
+            distributeHubService.OnNotificationReceived += HandleDistributeHubNotification;
+            distributeHubService.OnJobRequestsUpdated += HandleHubDataChanged; // ✅ ใช้อันเดียวรวม
+
+            // 3) โหลดข้อมูลครั้งแรก (ก่อนก็ได้ หลัง start hub ก็ได้)
+            await LoadData();
+            CalculateStats();
+            ApplyFilters();
+
+            // สถานะเริ่มต้น (ยังไม่ start hub จนกว่าจะ AfterRender)
+            isJobRequestHubConnected = hubService.IsConnected;
+            isJobDistributeHubConnected = distributeHubService.IsConnected;
+
+            AddNotification("หน้าเริ่มทำงาน: โหลดข้อมูลครั้งแรกแล้ว");
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาด: {ex.Message}";
+            AddNotification($"เริ่มต้นระบบล้มเหลว: {ex.Message}");
+            StateHasChanged();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _hubsStarted) return;
+
+        _hubsStarted = true;
+
+        try
+        {
+            AddNotification("กำลังเริ่มเชื่อมต่อ SignalR hubs...");
+
+            await Task.WhenAll(
+                hubService.InitializeAsync(),
+                distributeHubService.InitializeAsync()
+            );
+
+            isJobRequestHubConnected = hubService.IsConnected;
+            isJobDistributeHubConnected = distributeHubService.IsConnected;
+
+            AddNotification($"JobHub: {(hubService.IsConnected ? "เชื่อมต่อแล้ว" : "ยังไม่เชื่อมต่อ")} | {hubService.ConnectionStatus}");
+            AddNotification($"DistributeHub: {(distributeHubService.IsConnected ? "เชื่อมต่อแล้ว" : "ยังไม่เชื่อมต่อ")} | {distributeHubService.ConnectionStatus}");
+
+            // ถ้าไม่เชื่อมต่อ ให้ขึ้นข้อความแจ้ง
+            if (!hubService.IsConnected) AddNotification("JobRequestHub: กำลังพยายามเชื่อมต่อ...");
+            if (!distributeHubService.IsConnected) AddNotification("JobDistributeHub: กำลังพยายามเชื่อมต่อ...");
+
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            AddNotification($"Start SignalR ล้มเหลว: {ex.Message}");
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+
+    private void HandleHubDataChanged()
+    {
+        // event มาจาก hub thread → marshal กลับ UI thread
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                AddNotification("มีการอัปเดตจาก SignalR → รีเฟรชข้อมูล");
+                await LoadData();
+                CalculateStats();
+                ApplyFilters();
+                StateHasChanged();
+            }
+            catch (Exception ex)
+            {
+                AddNotification($"รีเฟรชข้อมูลล้มเหลว: {ex.Message}");
+            }
+        });
+    }
+    private void HandleJobRequestHubChange()
+    {
+        isJobRequestHubConnected = hubService.IsConnected;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleJobDistributeHubChange()
+    {
+        isJobDistributeHubConnected = distributeHubService.IsConnected;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleDistributeHubNotification(string message)
+    {
+        AddNotification($"[DistributeHub] {message}");
+    }
+
+    private void HandleDistributeHubUpdatedJobRequest(JobRequestCarDto updatedJobRequest)
+    {
+        InvokeAsync(async () =>
+        {
+            try
+            {
+                AddNotification($"ได้รับข้อมูลอัพเดทงาน #{updatedJobRequest.Id} จาก DistributeHub");
+                
+                // โหลดข้อมูลใหม่
+                await LoadData();
+                CalculateStats();
+                ApplyFilters();
+                
+                StateHasChanged();
+            }
+            catch (Exception ex)
+            {
+                AddNotification($"ข้อผิดพลาดในการอัพเดทจาก DistributeHub: {ex.Message}");
+            }
+        });
+    }
+
+    private void HandleDistributeHubDeletedJobRequest(int id)
+    {
+        InvokeAsync(async () =>
+        {
+            try
+            {
+                AddNotification($"ได้รับข้อมูลลบงาน #{id} จาก DistributeHub");
+                
+                // โหลดข้อมูลใหม่
+                await LoadData();
+                CalculateStats();
+                ApplyFilters();
+                
+                StateHasChanged();
+            }
+            catch (Exception ex)
+            {
+                AddNotification($"ข้อผิดพลาดในการลบจาก DistributeHub: {ex.Message}");
+            }
+        });
+    }
+    // เมธอดเพิ่ม notification
+    private void AddNotification(string message)
+    {
+        try
+        {
+            allNotifications.Insert(0, $"{DateTime.Now:HH:mm:ss} - {message}");
+            
+            if (allNotifications.Count > 20)  // เพิ่มจำนวนเก็บ notification
+            {
+                allNotifications.RemoveAt(allNotifications.Count - 1);
+            }
+            
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error adding notification: {ex.Message}");
+        }
+    }
+    private async Task ReconnectJobRequestHub()
+    {
+        try
+        {
+            AddNotification("กำลังเชื่อมต่อกับ JobRequestHub ใหม่...");
+            await hubService.InitializeAsync();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            AddNotification($"เชื่อมต่อ JobRequestHub ล้มเหลว: {ex.Message}");
+        }
+    }
+
+    private async Task ReconnectJobDistributeHub()
+    {
+        try
+        {
+            AddNotification("กำลังเชื่อมต่อกับ JobDistributeHub ใหม่...");
+            await distributeHubService.InitializeAsync();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            AddNotification($"เชื่อมต่อ JobDistributeHub ล้มเหลว: {ex.Message}");
+        }
+    }
+     private void ClearAllNotifications()
+    {
+        allNotifications.Clear();
+        StateHasChanged();
+    }
+
+
+    private void HandleJobRequestsUpdated()
+    {
+        // เมื่อมีข้อมูลใหม่จาก SignalR ให้รีเฟรชข้อมูล
+        InvokeAsync(async () =>
+        {
+            await LoadData();
+            CalculateStats();
+            ApplyFilters();
+            StateHasChanged();
+        });
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            isLoading = true;
+            errorMessage = null;
+            StateHasChanged();
+
+            var client = _httpClientFactory.CreateClient("BackEnd");
+            var response = await client.GetAsync("api/JobRequest/GetAllDay");
+            
+            if (response.IsSuccessStatusCode)
+            {
+                jobRequestCars = await response.Content.ReadFromJsonAsync<List<JobRequestCar>>();
+                ApplyFilters();
+                
+                // อัพเดทข้อมูลใน hub service
+                if (hubService.IsConnected)
+                {
+                    // สามารถส่งข้อมูลไปยัง hub service ได้ที่นี่หากต้องการ
+                }
+            }
+            else
+            {
+                errorMessage = "ไม่สามารถโหลดข้อมูลได้ กรุณาลองใหม่อีกครั้ง";
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            errorMessage = "ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้";
+            Console.WriteLine($"HTTP Error: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "เกิดข้อผิดพลาดในการโหลดข้อมูล";
+            Console.WriteLine($"Error: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    // ในส่วน UI แสดง Connection Status
+    private string GetConnectionStatus()
+    {
+        return hubService.ConnectionStatus;
+    }
+
+    private bool IsSignalRConnected => hubService.IsConnected;
+    private JobRequestCar ConvertToJobRequestCar(JobRequestCarDto dto)
+    {
+        return new JobRequestCar
+        {
+            Id = dto.Id,
+            // แก้ไข: ใช้ TryParse สำหรับ string ที่เป็น nullable
+            DateNow = DateOnly.TryParse(dto.DateNow, out var parsedDate) ? parsedDate : DateOnly.FromDateTime(DateTime.Now),
+            TimeNow = TimeOnly.TryParse(dto.TimeNow, out var parsedTime) ? parsedTime : TimeOnly.FromDateTime(DateTime.Now),
+            Requester = dto.Requester ?? "",
+            DepartmentId = dto.DepartmentId ?? "",
+            Position = dto.Position ?? "",
+            District = dto.District ?? "",
+            Province = dto.Province ?? "",
+            Origin = dto.Origin ?? "",
+            Destination = dto.Destination ?? "",
+            // แก้ไข: ใช้ ParseDateOnly และ ParseTimeOnly ที่ได้สร้างไว้แล้ว
+            StartDate = ParseDateOnly(dto.StartDate),
+            StartTime = ParseTimeOnly(dto.StartTime),
+            EndDate = ParseDateOnly(dto.EndDate),
+            EndTime = ParseTimeOnly(dto.EndTime),
+            NumPer = dto.NumPer ?? 0,
+            Tel = dto.Tel ?? "",
+            Note = dto.Note ?? "",
+            JobStatusId = dto.JobStatusId ?? 1
+        };
+    }
+
+    private DateOnly ParseDateOnly(string? dateString)
+    {
+        if (string.IsNullOrEmpty(dateString) || !DateOnly.TryParse(dateString, out var date))
+        {
+            return DateOnly.FromDateTime(DateTime.Now);
+        }
+        return date;
+    }
+
+    private TimeOnly ParseTimeOnly(string? timeString)
+    {
+        if (string.IsNullOrEmpty(timeString) || !TimeOnly.TryParse(timeString, out var time))
+        {
+            return TimeOnly.FromDateTime(DateTime.Now);
+        }
+        return time;
+    }
+
+    private async Task ShowNotification(string message)
+    {
+        await JS.InvokeVoidAsync("showSignalRNotification", message);
+    }
+
+    
+    private async void HandleNewJobRequest(object jobRequest)
+    {
+        Console.WriteLine("HandleNewJobRequest called");
+        
+        await InvokeAsync(async () =>
+        {
+            try
+            {
+                // แปลงข้อมูลจาก object เป็น string แล้ว deserialize
+                var jsonString = JsonSerializer.Serialize(jobRequest);
+                Console.WriteLine($"Received job request: {jsonString}");
+                
+                // ลอง deserialize เป็น JobRequestCar
+                var newItem = JsonSerializer.Deserialize<JobRequestCar>(
+                    jsonString,
+                    new JsonSerializerOptions 
+                    { 
+                        PropertyNameCaseInsensitive = true,
+                        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                    });
+                
+                if (newItem != null)
+                {
+                    // เพิ่มข้อมูลใหม่ที่ด้านบนสุด
+                    jobRequestCars?.Insert(0, newItem);
+                    
+                    // อัพเดทข้อมูลและแสดงผล
+                    ApplyFilters();
+                    CalculateStats();
+                    
+                    // แสดง notification
+                    await JS.InvokeVoidAsync("showNotification", "มีรายการขอใช้รถใหม่", "success");
+                    
+                    StateHasChanged();
+                }
+                else
+                {
+                    // ถ้า deserialize ไม่ได้ ให้โหลดข้อมูลใหม่ทั้งหมด
+                    await LoadData();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error in HandleNewJobRequest: {ex.Message}");
+                // โหลดข้อมูลใหม่ทั้งหมด
+                await LoadData();
+            }
+        });
+    }
+    
+    private async void HandleJobRequestUpdated(object jobRequest)
+    {
+        // อัพเดทข้อมูลที่มีอยู่
+        if (jobRequest is JsonElement jsonElement)
+        {
+            try
+            {
+                var updatedItem = JsonSerializer.Deserialize<JobRequestCar>(
+                    jsonElement.GetRawText(),
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+                );
+                
+                if (updatedItem != null)
+                {
+                    await InvokeAsync(async () =>
+                    {
+                        // ค้นหาและอัพเดทรายการเดิม
+                        var existingItem = jobRequestCars?.FirstOrDefault(x => x.Id == updatedItem.Id);
+                        if (existingItem != null)
+                        {
+                            var index = jobRequestCars!.IndexOf(existingItem);
+                            jobRequestCars[index] = updatedItem;
+                            
+                            ApplyFilters();
+                            CalculateStats();
+                            
+                            await JS.InvokeVoidAsync("showNotification", "รายการขอใช้รถถูกอัพเดทแล้ว", "info");
+                            
+                            StateHasChanged();
+                        }
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error deserializing updated job request: {ex.Message}");
+            }
+        }
+    }
+    
+    private async void HandleJobRequestCancelled(int id)
+    {
+        await InvokeAsync(async () =>
+        {
+            // ค้นหาและลบรายการ
+            var item = jobRequestCars?.FirstOrDefault(x => x.Id == id);
+            if (item != null)
+            {
+                // อัพเดทสถานะเป็นยกเลิก
+                item.JobStatus = new JobStatus { Status = "ยกเลิก" };
+                
+                ApplyFilters();
+                CalculateStats();
+                
+                await JS.InvokeVoidAsync("showNotification", "รายการขอใช้รถถูกยกเลิกแล้ว", "warning");
+                
+                StateHasChanged();
+            }
+        });
+    }
+
+    private void ApplyFilters()
+    {
+        if (jobRequestCars == null) return;
+
+        var query = jobRequestCars.AsQueryable();
+
+        // Search
+        if (!string.IsNullOrEmpty(searchText))
+        {
+            query = query.Where(x => 
+                (!string.IsNullOrEmpty(x.Note) && x.Note.Contains(searchText, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(x.DepartmentId) && x.DepartmentId.Contains(searchText, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(x.Requester) && x.Requester.Contains(searchText, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(x.Origin) && x.Origin.Contains(searchText, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(x.Destination) && x.Destination.Contains(searchText, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        // Status filter
+        if (!string.IsNullOrEmpty(selectedStatus))
+        {
+            query = query.Where(x => 
+                x.JobStatus != null && 
+                x.JobStatus.Status != null && 
+                x.JobStatus.Status.Contains(selectedStatus));
+        }
+
+        // Sort
+        query = sortBy switch
+        {
+            "DateAsc" => query.OrderBy(x => x.DateNow),
+            "Department" => query.OrderBy(x => x.DepartmentId),
+            "Status" => query.OrderBy(x => x.JobStatus != null ? x.JobStatus.Status : ""),
+            _ => query.OrderByDescending(x => x.DateNow) // DateDesc
+        };
+
+        // Pagination
+        totalItems = query.Count();
+        totalPages = (int)Math.Ceiling((double)totalItems / pageSize);
+        
+        // Calculate pagination bounds
+        startPage = Math.Max(1, currentPage - 2);
+        endPage = Math.Min(totalPages, currentPage + 2);
+        
+        filteredJobRequestCars = query
+            .Skip((currentPage - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
+    }
+
+    private void CalculateStats()
+    {
+        if (jobRequestCars == null) return;
+        
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        todayCount = jobRequestCars.Count(x => x.DateNow == today);
+        
+        // Assuming there are status properties
+        // approvedCount = jobRequestCars.Count(x => x.Status == "Approved");
+        // pendingCount = jobRequestCars.Count(x => x.Status == "Pending");
+    }
+
+    private void ClearError()
+    {
+        errorMessage = null;
+    }
+
+    private void ClearSearch()
+    {
+        searchText = "";
+        ApplyFilters();
+    }
+
+    private void ClearFilters()
+    {
+        searchText = "";
+        selectedStatus = "";
+        sortBy = "DateDesc";
+        currentPage = 1;
+        ApplyFilters();
+    }
+
+    private async Task ChangePage(int page)
+    {
+        if (page < 1 || page > totalPages) return;
+        
+        currentPage = page;
+        ApplyFilters();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task RefreshData()
+    {
+        currentPage = 1;
+        await LoadData();
+    }
+
+    private void GoToAddPage()
+    {
+        navManager.NavigateTo("/add");
+    }
+
+    private void ViewDetails(int id)
+    {
+        navManager.NavigateTo($"/jobrequestcars/detail/{id}");
+    }
+
+    private async Task PrintItem(int id)
+    {
+        await JS.InvokeVoidAsync("window.open", $"/print/jobrequest/{id}", "_blank");
+    }
+
+    @* private async Task ConfirmDelete(int id)
+    {
+        var result = await JS.InvokeAsync<bool>("Swal.fire", new
+        {
+            title = "ยืนยันการลบ",
+            text = "คุณแน่ใจว่าต้องการลบรายการนี้? การดำเนินการนี้ไม่สามารถย้อนกลับได้",
+            icon = "warning",
+            showCancelButton = true,
+            confirmButtonText = "ใช่, ลบเลย",
+            cancelButtonText = "ยกเลิก",
+            confirmButtonColor = "#d33",
+            cancelButtonColor = "#3085d6"
+        });
+
+        if (result)
+        {
+            await DeleteItem(id);
+        }
+    } *@
+
+    private async Task DeleteItem(int id)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("BackEnd");
+            var response = await client.DeleteAsync($"api/JobRequest/{id}");
+            
+            if (response.IsSuccessStatusCode)
+            {
+                await JS.InvokeVoidAsync("Swal.fire", new
+                {
+                    title = "สำเร็จ!",
+                    text = "ลบรายการเรียบร้อยแล้ว",
+                    icon = "success",
+                    confirmButtonText = "ตกลง"
+                });
+                
+                await LoadData();
+            }
+            else
+            {
+                await JS.InvokeVoidAsync("Swal.fire", new
+                {
+                    title = "ผิดพลาด!",
+                    text = "ไม่สามารถลบรายการได้",
+                    icon = "error",
+                    confirmButtonText = "ตกลง"
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            await JS.InvokeVoidAsync("Swal.fire", new
+            {
+                title = "ข้อผิดพลาด",
+                text = $"เกิดข้อผิดพลาด: {ex.Message}",
+                icon = "error",
+                confirmButtonText = "ตกลง"
+            });
+        }
+    }
+
+    private (string Text, string Class, string Icon) GetStatusInfo(JobRequestCar item)
+    {
+        var status = item.JobStatus?.Status ?? "รอดำเนินการ";
+        
+        return status switch
+        {
+            "อนุมัติแล้ว" or "Approved" => ("อนุมัติแล้ว", "status-approved", "fas fa-check-circle"),
+            "ปฏิเสธ" or "Rejected" => ("ปฏิเสธ", "status-rejected", "fas fa-times-circle"),
+            "รอดำเนินการ" or "Pending" => ("รอดำเนินการ", "status-pending", "fas fa-hourglass-half"),
+            "ร่าง" or "Draft" => ("ร่าง", "status-draft", "fas fa-edit"),
+            "กำลังดำเนินการ" => ("กำลังดำเนินการ", "status-inprogress", "fas fa-spinner"),
+            "เสร็จสิ้น" => ("เสร็จสิ้น", "status-completed", "fas fa-flag-checkered"),
+            "ยกเลิก" or "Cancelled" => ("ยกเลิก", "status-cancelled", "fas fa-ban"), // เพิ่มสถานะยกเลิก
+            _ => (status, "status-unknown", "fas fa-question-circle")
+        };
+    }
+
+    private string GetThaiMonth(int month)
+    {
+        return month switch
+        {
+            1 => "ม.ค.",
+            2 => "ก.พ.",
+            3 => "มี.ค.",
+            4 => "เม.ย.",
+            5 => "พ.ค.",
+            6 => "มิ.ย.",
+            7 => "ก.ค.",
+            8 => "ส.ค.",
+            9 => "ก.ย.",
+            10 => "ต.ค.",
+            11 => "พ.ย.",
+            12 => "ธ.ค.",
+            _ => month.ToString()
+        };
+    }
+
+    private string GetThaiTimeFormat24H(TimeOnly time)
+    {
+        return $"เวลา {time.Hour:00}:{time.Minute:00} น.";
+    }
+
+    private string GetShortThaiYear(DateOnly date)
+    {
+        var thaiYear = date.Year + 543;
+        return thaiYear.ToString().Substring(2);
+    }
+
+    private List<JobRequestCarModel>? jobRequestCars1;
+    private bool showModalEdit = false;
+    private bool isSaving = false;
+    private int currentId;
+    private JobRequestCarModel? jobRequestCarDb;
+    private JobRequestCarUpDto jobRequestCarDto = new();
+    private List<IBrowserFile>? selectedFiles;
+    @* private string? errorMessage; *@
+    private string? successMessage;
+    private Dictionary<string, string> validationErrors = new();
+    
+    // ตัวแปรสำหรับ bind วันที่และเวลาเป็น DateTime
+    private DateTime startDate = DateTime.Today;
+    @* private DateTime startTime = DateTime.Today; // ใช้ DateTime สำหรับ time ด้วย *@
+    private DateTime endDate = DateTime.Today;
+    @* private DateTime endTime = DateTime.Today; *@
+
+    private TimeOnly startTime = TimeOnly.FromDateTime(DateTime.Now);
+    private TimeOnly locationTime = TimeOnly.FromDateTime(DateTime.Now);
+    private TimeOnly endTime = TimeOnly.FromDateTime(DateTime.Now.AddHours(2));
+    private bool _hubsStarted;
+
+
+    // เมธอดโหลดรายการ JobRequestCar
+    private async Task LoadJobRequestCars()
+    {
+        try
+        {
+            jobRequestCars1 = await _http.GetFromJsonAsync<List<JobRequestCarModel>>("api/JobRequest/GetAllDay1");
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาดในการโหลดข้อมูล: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    // เมธอดสำหรับเปิด Modal แก้ไข
+    private async Task ShowModalEdit(int id)
+    {
+        try
+        {
+            currentId = id;
+            errorMessage = null;
+            successMessage = null;
+            validationErrors.Clear();
+            selectedFiles = null;
+
+            // ดึงข้อมูลปัจจุบันจาก API
+            jobRequestCarDb = await _http.GetFromJsonAsync<JobRequestCarModel>($"api/JobRequest/GetJobRequestNoImbyId/{id}");
+
+            if (jobRequestCarDb != null)
+            {
+                // Map ข้อมูลจาก Model ไปยัง DTO
+                jobRequestCarDto = new JobRequestCarUpDto
+                {
+                    Requester = jobRequestCarDb.Requester,
+                    DepartmentId = jobRequestCarDb.DepartmentId,
+                    Position = jobRequestCarDb.Position,
+                    District = jobRequestCarDb.District,
+                    Province = jobRequestCarDb.Province,
+                    AlongWith = jobRequestCarDb.AlongWith,
+                    For = jobRequestCarDb.For,
+                    Location = jobRequestCarDb.Location,
+                    Origin = jobRequestCarDb.Origin,
+                    Destination = jobRequestCarDb.Destination,
+                    StartDate = jobRequestCarDb.StartDate,
+                    StartTime = jobRequestCarDb.StartTime,
+                    LocationTime = jobRequestCarDb.LocationTime,
+                    EndDate = jobRequestCarDb.EndDate,
+                    EndTime = jobRequestCarDb.EndTime,
+                    NumPer = jobRequestCarDb.NumPer,
+                    Tel = jobRequestCarDb.Tel,
+                    Note = jobRequestCarDb.Note
+                };
+
+                 // กำหนดค่าเริ่มต้นสำหรับ input fields
+                if (!string.IsNullOrEmpty(jobRequestCarDb.StartDate))
+                {
+                    if (DateTime.TryParse(jobRequestCarDb.StartDate, out var parsedStartDate))
+                    {
+                        startDate = parsedStartDate;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(jobRequestCarDb.StartTime))
+                {
+                    // ใช้ TimeOnly สำหรับเวลาจาก API
+                    if (TimeOnly.TryParse(jobRequestCarDb.StartTime, out var parsedStartTime))
+                    {
+                        startTime = parsedStartTime;
+                    }
+                    else
+                    {
+                        startTime = TimeOnly.FromDateTime(DateTime.Now);
+                    }
+                }
+                if (!string.IsNullOrEmpty(jobRequestCarDb.LocationTime))
+                {
+                    // ใช้ TimeOnly สำหรับเวลาจาก API
+                    if (TimeOnly.TryParse(jobRequestCarDb.LocationTime, out var parsedStartTime))
+                    {
+                        locationTime = parsedStartTime;
+                    }
+                    else
+                    {
+                        locationTime = TimeOnly.FromDateTime(DateTime.Now);
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(jobRequestCarDb.EndDate))
+                {
+                    if (DateTime.TryParse(jobRequestCarDb.EndDate, out var parsedEndDate))
+                    {
+                        endDate = parsedEndDate;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(jobRequestCarDb.EndTime))
+                {
+                    // ใช้ TimeOnly สำหรับเวลาจาก API
+                    if (TimeOnly.TryParse(jobRequestCarDb.EndTime, out var parsedEndTime))
+                    {
+                        endTime = parsedEndTime;
+                    }
+                    else
+                    {
+                        endTime = TimeOnly.FromDateTime(DateTime.Now.AddHours(2));
+                    }
+                }
+            }
+
+            showModalEdit = true;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาดในการโหลดข้อมูล: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    private void HideModalEdit()
+    {
+        showModalEdit = false;
+        jobRequestCarDto = new();
+        selectedFiles = null;
+        validationErrors.Clear();
+        StateHasChanged();
+    }
+
+    // เมธอดจัดการการเลือกไฟล์
+    private void HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        selectedFiles = e.GetMultipleFiles().ToList();
+        jobRequestCarDto.ImageFiles = selectedFiles;
+        StateHasChanged();
+    }
+
+    // เมธอดตรวจสอบความถูกต้อง
+    private bool ValidateForm()
+    {
+        validationErrors.Clear();
+
+        // ตรวจสอบ Requester
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Requester))
+            validationErrors["Requester"] = "ต้องระบุผู้ขอใช้รถ";
+
+        // ตรวจสอบ DepartmentId
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.DepartmentId))
+            validationErrors["DepartmentId"] = "ต้องระบุหน่วยงาน";
+        // ตรวจสอบ Position
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Position))
+            validationErrors["Position"] = "ต้องระบุตำแหน่ง";
+        // ตรวจสอบ District
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.District))
+            validationErrors["District"] = "ต้องระบุอำเภอ";
+        // ตรวจสอบ Province
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Province))
+            validationErrors["Province"] = "ต้องระบุจังหวัด";
+
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.AlongWith))
+            validationErrors["AlongWith"] = "ต้องระบุพร้อมด้วย";
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.For))
+            validationErrors["For"] = "ต้องระบุเพื่อ";
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Location))
+            validationErrors["Location"] = "ต้องระบุสถาที่รับ";
+
+        // ตรวจสอบ Origin
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Origin))
+            validationErrors["Origin"] = "ต้องระบุต้นทาง";
+
+        // ตรวจสอบ Destination
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Destination))
+            validationErrors["Destination"] = "ต้องระบุปลายทาง";
+
+        // ตั้งค่าวันที่และเวลาจาก DateTime controls
+        jobRequestCarDto.StartDate = startDate.ToString("yyyy-MM-dd");
+        jobRequestCarDto.StartTime = startTime.ToString("HH:mm");
+        jobRequestCarDto.LocationTime = locationTime.ToString("HH:mm");
+        jobRequestCarDto.EndDate = endDate.ToString("yyyy-MM-dd");
+        jobRequestCarDto.EndTime = endTime.ToString("HH:mm");
+
+        // ตรวจสอบวันที่และเวลาว่าตรรกะถูกต้องหรือไม่
+        var startDateTime = new DateTime(startDate.Year, startDate.Month, startDate.Day, 
+                                         startTime.Hour, startTime.Minute, 0);
+        var endDateTime = new DateTime(endDate.Year, endDate.Month, endDate.Day, 
+                                       endTime.Hour, endTime.Minute, 0);
+
+        if (endDateTime <= startDateTime)
+        {
+            validationErrors["EndDate"] = "วันที่และเวลาสิ้นสุดต้องมากกว่าวันที่และเวลาเริ่มต้น";
+        }
+
+        // ตรวจสอบ Tel
+        if (string.IsNullOrWhiteSpace(jobRequestCarDto.Tel))
+            validationErrors["Tel"] = "ต้องระบุเบอร์ติดต่อ";
+
+        // ตรวจสอบ NumPer ให้เป็นค่าที่ถูกต้อง
+        if (jobRequestCarDto.NumPer.HasValue && jobRequestCarDto.NumPer.Value < 0)
+            jobRequestCarDto.NumPer = 0;
+
+        return !validationErrors.Any();
+    }
+
+    private string? GetValidationMessage(string fieldName)
+    {
+        return validationErrors.ContainsKey(fieldName) ? validationErrors[fieldName] : null;
+    }
+
+    // เมธอดอัพเดทข้อมูล
+         private async Task UpdateJobRequestCar()
+    {
+        if (!ValidateForm())
+        {
+            StateHasChanged();
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = null;
+        successMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            // สร้าง MultipartFormDataContent
+            var formData = new MultipartFormDataContent();
+            
+            // เพิ่มข้อมูลต่างๆ ลงใน formData
+            formData.Add(new StringContent(jobRequestCarDto.Requester ?? ""), "Requester");
+            formData.Add(new StringContent(jobRequestCarDto.DepartmentId ?? ""), "DepartmentId");
+            formData.Add(new StringContent(jobRequestCarDto.Position ?? ""), "Position");
+            formData.Add(new StringContent(jobRequestCarDto.District ?? ""), "District");
+            formData.Add(new StringContent(jobRequestCarDto.Province ?? ""), "Province");
+            formData.Add(new StringContent(jobRequestCarDto.Origin ?? ""), "Origin");
+            formData.Add(new StringContent(jobRequestCarDto.Destination ?? ""), "Destination");
+            formData.Add(new StringContent(jobRequestCarDto.AlongWith ?? ""), "AlongWith");
+            formData.Add(new StringContent(jobRequestCarDto.For ?? ""), "For");
+            formData.Add(new StringContent(jobRequestCarDto.Location ?? ""), "Location");
+            formData.Add(new StringContent(jobRequestCarDto.StartDate ?? ""), "StartDate");
+            formData.Add(new StringContent(jobRequestCarDto.StartTime ?? ""), "StartTime");
+            formData.Add(new StringContent(jobRequestCarDto.LocationTime ?? ""), "LocationTime");
+            formData.Add(new StringContent(jobRequestCarDto.EndDate ?? ""), "EndDate");
+            formData.Add(new StringContent(jobRequestCarDto.EndTime ?? ""), "EndTime");
+            formData.Add(new StringContent(jobRequestCarDto.NumPer?.ToString() ?? "0"), "NumPer");
+            formData.Add(new StringContent(jobRequestCarDto.Tel ?? ""), "Tel");
+            formData.Add(new StringContent(jobRequestCarDto.Note ?? ""), "Note");
+
+            // เพิ่มไฟล์รูปภาพ
+            if (selectedFiles != null && selectedFiles.Any())
+            {
+                foreach (var file in selectedFiles)
+                {
+                    var fileContent = new StreamContent(file.OpenReadStream());
+                    fileContent.Headers.ContentType = new MediaTypeHeaderValue(file.ContentType);
+                    formData.Add(fileContent, "ImageFiles", file.Name);
+                }
+            }
+
+            var response = await _http.PutAsync($"api/JobRequest/UpdateJobRequestCar/{currentId}", formData);
+
+            if (response.IsSuccessStatusCode)
+            {
+                try
+                {
+                    var result = await response.Content.ReadFromJsonAsync<ApiResponse<JobRequestCarModel>>();
+                    if (result != null && result.Data != null)
+                    {
+                        // ส่งข้อมูลอัพเดทผ่านทั้งสอง Hub
+                        if (hubService.IsConnected)
+                        {
+                            var updatedDto = new JobRequestCarDto
+                            {
+                                Id = result.Data.Id,
+                                Requester = result.Data.Requester,
+                                DepartmentId = result.Data.DepartmentId,
+                                Position = result.Data.Position,
+                                District = result.Data.District,
+                                Province = result.Data.Province,
+                                Origin = result.Data.Origin,
+                                Destination = result.Data.Destination,
+                                StartDate = result.Data.StartDate,
+                                StartTime = result.Data.StartTime,
+                                EndDate = result.Data.EndDate,
+                                EndTime = result.Data.EndTime,
+                                NumPer = result.Data.NumPer,
+                                Tel = result.Data.Tel,
+                                Note = result.Data.Note
+                            };
+                            
+                            await hubService.SendUpdatedJobRequest(updatedDto);
+                            await hubService.SendJobRequestUpdate("มีการอัพเดทรายการขอใช้รถ");
+                        }
+                        
+                        // ตรวจสอบว่า distributeHubService มีเมธอดเหล่านี้หรือไม่
+                        if (distributeHubService.IsConnected)
+                        {
+                            // ตรวจสอบก่อนว่ามีเมธอดนี้หรือไม่
+                            var updatedDto = new JobRequestCarDto
+                            {
+                                Id = result.Data.Id,
+                                Requester = result.Data.Requester,
+                                DepartmentId = result.Data.DepartmentId,
+                                Position = result.Data.Position,
+                                District = result.Data.District,
+                                Province = result.Data.Province,
+                                Origin = result.Data.Origin,
+                                Destination = result.Data.Destination,
+                                StartDate = result.Data.StartDate,
+                                StartTime = result.Data.StartTime,
+                                EndDate = result.Data.EndDate,
+                                EndTime = result.Data.EndTime,
+                                NumPer = result.Data.NumPer,
+                                Tel = result.Data.Tel,
+                                Note = result.Data.Note
+                            };
+                            
+                            // ใช้เมธอดที่มีใน distributeHubService
+                            await distributeHubService.SendUpdatedJobRequest(updatedDto);
+                            await distributeHubService.SendJobRequestUpdate("มีการอัพเดทรายการขอใช้รถ");
+                        }
+                        
+                        await ShowSuccessMessage("อัพเดทข้อมูลสำเร็จ!");
+                        await LoadJobRequestCars();
+                        HideModalEdit();
+                    }
+                }
+                catch (JsonException)
+                {
+                    await ShowSuccessMessage("อัพเดทข้อมูลสำเร็จ!");
+                    await LoadJobRequestCars();
+                    HideModalEdit();
+                }
+            }
+            else
+            {
+                try
+                {
+                    var errorContent = await response.Content.ReadAsStringAsync();
+                    Console.WriteLine($"API Error Response: {errorContent}");
+                    
+                    var errorObj = JsonSerializer.Deserialize<JsonElement>(errorContent);
+                    var errorMessageText = "เกิดข้อผิดพลาดในการบันทึกข้อมูล";
+                    
+                    if (errorObj.TryGetProperty("errors", out var errors))
+                    {
+                        var errorsString = JsonSerializer.Serialize(errors);
+                        errorMessageText = $"เกิดข้อผิดพลาด: {errorsString}";
+                    }
+                    else if (errorObj.TryGetProperty("title", out var title))
+                    {
+                        errorMessageText = title.GetString() ?? "เกิดข้อผิดพลาด";
+                    }
+                    
+                    await ShowErrorMessage(errorMessageText);
+                }
+                catch
+                {
+                    await ShowErrorMessage("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+                }
+             }
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorMessage($"เกิดข้อผิดพลาด: {ex.Message}");
+        }
+        finally
+        {
+            isSaving = false;
+            StateHasChanged();
+        }
+    }
+
+
+// คลาสสำหรับรับ Response จาก API
+public class ApiResponse<T>
+{
+    public string? Message { get; set; }
+    public T? Data { get; set; }
+}
+
+// คลาสสำหรับรับ Error Response
+public class ErrorResponse
+{
+    public string? Message { get; set; }
+}
+
+// ปรับปรุง Model ให้ตรงกับ API
+public class JobRequestCarModel
+{
+    public int Id { get; set; }
+    public DateOnly? DateNow { get; set; }
+    public TimeOnly? TimeNow { get; set; }
+    public DateOnly? EDateNow { get; set; }
+    public TimeOnly? ETimeNow { get; set; }
+    public string Requester { get; set; } = string.Empty;
+    public string DepartmentId { get; set; } = string.Empty;
+    public string Position { get; set; } = string.Empty;
+    public string District { get; set; } = string.Empty;
+    public string Province { get; set; } = string.Empty;
+    public string Origin { get; set; } = string.Empty;
+    public string Destination { get; set; } = string.Empty;
+    public string? AlongWith { get; set; } = string.Empty; //พร้อมด้วย
+    public string? For { get; set; } = string.Empty; //เพื่อ
+    public string? Location { get; set; } = string.Empty; //สถาที่รับ
+    public string? LocationTime { get; set; } = string.Empty;  //เวลาไปรับ
+    public DateOnly? JDDate { get; set; }  //วันที่ที่สิ้นสุดการทำงาน
+    public TimeOnly? JDTime { get; set; }  //เวลาที่สิ้นสุดการทำงาน
+    public DateOnly? StatusDate { get; set; }  //วันที่ที่สิ้นสุดการทำงาน
+    public TimeOnly? StatusTime { get; set; }  //เวลาที่สิ้นสุดการทำงาน
+    public int? ImageEmpId { get; set; }
+    
+    // ใช้ string แทน object ถ้าต้องการแค่ชื่อคนขับ
+    public string? ImageEmpName { get; set; }
+    
+    public int? GarageId { get; set; }
+    
+    // ใช้ string แทน object ถ้าต้องการแค่ทะเบียนรถ
+    public string? GarageCarRegistration { get; set; }
+    public string? Cartype { get; set; }
+    public string StartDate { get; set; } = string.Empty;
+    public string StartTime { get; set; } = string.Empty;
+    public string EndDate { get; set; } = string.Empty;
+    public string EndTime { get; set; } = string.Empty;
+    public int NumPer { get; set; }
+    public string Tel { get; set; } = string.Empty;
+    public string Note { get; set; } = string.Empty;
+    public DateOnly? IssueDate { get; set; }
+    public TimeOnly? IssueTime { get; set; }
+    public DateOnly? ReturnDate { get; set; }
+    public TimeOnly? ReturnTime { get; set; }
+    public DateOnly? UpNDate { get; set; }
+    public TimeOnly? UpNTime { get; set; }
+    public int? JobStatusId { get; set; }
+    public int? NumOil { get; set; }
+    public string? MileageOut { get; set; }
+    public string? MileageBack { get; set; }
+    public string? Ot { get; set; }
+    public string? Price { get; set; }
+    public List<JobImageModel>? ImageFiles { get; set; }
+    public string? PerApplicant { get; set; } //ผู้ขออนุญาต 
+    public string? PerPosition { get; set; } //ตำแหน่งผู้ขอ
+    
+}
+
+public class JobImageModel
+{
+    public int Id { get; set; }
+    public string FileName { get; set; } = string.Empty;
+    public byte[]? ImageFile { get; set; }
+    public int OpNoteDetailId { get; set; }
+}
+
+public class JobRequestCarUpDto
+{
+    public string? Requester { get; set; }
+    public string? DepartmentId { get; set; }
+    public string? Position { get; set; }
+    public string? District { get; set; }
+    public string? Province { get; set; }
+    public string? Origin { get; set; }
+    public string? Destination { get; set; }
+    public string? StartTime { get; set; }
+    public string? StartDate { get; set; }
+    public string? AlongWith { get; set; } //พร้อมด้วย
+    public string? For { get; set; } //เพื่อ
+    public string? Location { get; set; } //สถาที่รับ
+    public string? LocationTime { get; set; }  //เวลาไปรับ
+    public string? EndDate { get; set; }
+    public string? EndTime { get; set; }
+    public int? NumPer { get; set; }
+    public string? Tel { get; set; }
+    public string? Note { get; set; }
+    public List<IBrowserFile>? ImageFiles { get; set; }
+}
+
+    private async Task ShowSuccessMessage(string message)
+    {
+        await JS.InvokeVoidAsync("Swal.fire", new
+        {
+            icon = "success",
+            title = "สำเร็จ",
+            text = message,
+            confirmButtonText = "ตกลง"
+        });
+    }
+
+    private async Task ShowErrorMessage(string message)
+    {
+        await JS.InvokeVoidAsync("Swal.fire", new
+        {
+            icon = "error",
+            title = "เกิดข้อผิดพลาด",
+            text = message,
+            confirmButtonText = "ตกลง"
+        });
+    }
+    private void OnStartTimeChanged(ChangeEventArgs e)
+    {
+        if (e.Value != null && TimeOnly.TryParse(e.Value.ToString(), out var time))
+        {
+            startTime = time;
+        }
+    }
+
+    private void OnEndTimeChanged(ChangeEventArgs e)
+    {
+        if (e.Value != null && TimeOnly.TryParse(e.Value.ToString(), out var time))
+        {
+            endTime = time;
+        }
+    }
+    private void OnNowTimeChanged(ChangeEventArgs e)
+    {
+        if (e.Value != null && TimeOnly.TryParse(e.Value.ToString(), out var time))
+        {
+            locationTime = time;
+        }
+    }
+private async Task ConfirmDelete(int id)
+{
+    try
+    {
+        // เรียกใช้ JavaScript function ที่สร้างไว้
+        var confirmed = await JS.InvokeAsync<bool>("showCancelConfirmation");
+        
+        if (confirmed)
+        {
+            await CancelJobRequest(id);
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Error: {ex.Message}");
+        // ถ้า SweetAlert ไม่ทำงาน ให้ใช้ confirm แบบธรรมดา
+        var fallbackConfirmed = await JS.InvokeAsync<bool>("confirm", 
+            "คุณแน่ใจว่าต้องการยกเลิกงานนี้? การดำเนินการนี้จะเปลี่ยนสถานะเป็น 'ยกเลิก'");
+        
+        if (fallbackConfirmed)
+        {
+            await CancelJobRequest(id);
+        }
+    }
+}
+      private async Task CancelJobRequest(int id)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("BackEnd");
+            
+            var cancelData = new 
+            {
+                JobStatusId = 4,
+                EDateNow = DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd"),
+                ETimeNow = TimeOnly.FromDateTime(DateTime.Now).ToString("HH:mm:ss")
+            };
+            
+            var response = await client.PutAsJsonAsync($"api/JobRequest/UpdatePartial/{id}", cancelData);
+            
+            if (response.IsSuccessStatusCode)
+            {
+                // ส่งผ่านทั้งสอง Hub Service
+                if (hubService.IsConnected)
+                {
+                    await hubService.SendDeletedJobRequest(id);
+                    await hubService.SendJobRequestUpdate("มีการยกเลิกรายการขอใช้รถ");
+                }
+                
+                if (distributeHubService.IsConnected)
+                {
+                    @* await distributeHubService.SendDeletedJobRequest(id);
+                    await distributeHubService.SendJobRequestUpdate("มีการยกเลิกรายการขอใช้รถ"); *@
+                }
+                
+                await ShowSuccessMessage("ยกเลิกงานเรียบร้อยแล้ว");
+                await LoadData();
+            }
+            else
+            {
+                var errorContent = await response.Content.ReadAsStringAsync();
+                await ShowErrorMessage($"ไม่สามารถยกเลิกงานได้: {errorContent}");
+            }
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorMessage($"เกิดข้อผิดพลาดในการยกเลิกงาน: {ex.Message}");
+        }
+    }
+
+    // Dispose
+     public async ValueTask DisposeAsync()
+    {
+        // ✅ Unsubscribe from JobRequestHubService (ให้ตรงกับที่ subscribe)
+        hubService.OnChange -= HandleJobRequestHubChange;
+        hubService.OnJobRequestsUpdated -= HandleHubDataChanged; // ✅ แก้จาก HandleJobRequestsUpdated
+
+        // ✅ Unsubscribe from JobDistributeHubService (ให้ตรงกับที่ subscribe)
+        distributeHubService.OnChange -= HandleJobDistributeHubChange;
+        distributeHubService.OnNotificationReceived -= HandleDistributeHubNotification;
+        distributeHubService.OnJobRequestsUpdated -= HandleHubDataChanged; // ✅ เพิ่มให้ครบ
+
+        // Dispose both services
+        if (hubService is IAsyncDisposable hubDisposable)
+            await hubDisposable.DisposeAsync();
+
+        if (distributeHubService is IAsyncDisposable distributeDisposable)
+            await distributeHubService.DisposeAsync();
+    }
+    private async Task PrintOpNote(int id)
+    {
+        try
+        {
+            var jobRequestCar = await _http.GetFromJsonAsync<JobRequestCarModel>($"api/JobRequest/GetJobRequestNoImbyId/{id}");
+            if (jobRequestCar != null)
+            {
+                var patientData2 = new
+                {
+                    datenow = jobRequestCar.DateNow?.ToString("dd/MM/yyyy") ?? "",
+                    day = ConvertToThaiDay(jobRequestCar.DateNow),
+                    month = ConvertToThaiMonth(jobRequestCar.DateNow),
+                    year = ConvertToThaiYear(jobRequestCar.DateNow),
+                    id = (string.IsNullOrEmpty(jobRequestCar.GarageId?.ToString()) ? "" : jobRequestCar.Id.ToString()),
+                    jddate = (string.IsNullOrEmpty(jobRequestCar.GarageId?.ToString()) ? "" : ConvertToThaiDate(jobRequestCar.JDDate)),
+                    jdtime = (string.IsNullOrEmpty(jobRequestCar.GarageId?.ToString()) ? "" : jobRequestCar.JDTime?.ToString("HH:mm")),
+                    @* id = jobRequestCar.Id.ToString(), *@
+                    @* jddate = ConvertToThaiDate(jobRequestCar.JDDate) ?? "", *@
+                    @* jdtime = jobRequestCar.JDTime?.ToString("HH:mm") ?? "", *@
+                    requester = jobRequestCar.Requester ?? "",
+                    position = jobRequestCar.Position ?? "",
+                    district = jobRequestCar.District ?? "",
+                    province = jobRequestCar.Province ?? "",
+                    tel = jobRequestCar.Tel ?? "",
+                    department = jobRequestCar.DepartmentId ?? "",
+                    alongwith = jobRequestCar.AlongWith ?? "",
+                    perApplicant = jobRequestCar.PerApplicant ?? "",
+                    perPosition = jobRequestCar.PerPosition ?? "",
+                    destination = jobRequestCar.Destination ?? "",
+                    for1 = jobRequestCar.For ?? "",
+                    startDate = ConvertToThaiDate1(jobRequestCar.StartDate) ?? "",
+                    startTime = ConvertToTime(jobRequestCar.StartTime) ?? "",
+                    endDate = ConvertToThaiDate1(jobRequestCar.EndDate) ?? "",
+                    endTime = ConvertToTime(jobRequestCar.EndTime) ?? "",
+                    numPer = jobRequestCar.NumPer.ToString(),
+                    location = jobRequestCar.Location ?? "",
+                    locationtime = ConvertToTime(jobRequestCar.LocationTime) ?? "",
+                    ot = jobRequestCar.Ot ?? "",
+                    garageid = jobRequestCar.GarageId.ToString(),
+                    garagecarregistration = jobRequestCar.GarageCarRegistration ?? "",
+                    cartype = jobRequestCar.Cartype ?? "",
+                    imageempname = jobRequestCar.ImageEmpName ?? "",
+                    empposition = (string.IsNullOrEmpty(jobRequestCar.GarageCarRegistration?.ToString()) ? "" : "นายไพรินทร์ ชาวไร่อ้อย"),
+                    head = (string.IsNullOrEmpty(jobRequestCar.GarageCarRegistration?.ToString()) ? "" : "หัวหน้างานยานพาหนะ"),
+                    @* empposition = "นักวิชาการคอมพิวเตอร์", *@
+                    @* update = "วันที่ทำใบ", *@
+                    update = (string.IsNullOrEmpty(jobRequestCar.MileageOut?.ToString()) ? "" : ConvertToThaiDate(jobRequestCar.UpNDate)),
+                    issueDate = (string.IsNullOrEmpty(jobRequestCar.MileageOut?.ToString()) ? "" : ConvertToThaiDate(jobRequestCar.IssueDate)),
+                    issueTime = (string.IsNullOrEmpty(jobRequestCar.MileageOut?.ToString()) ? "" : jobRequestCar.IssueTime?.ToString("HH:mm")),
+                    returnDate = (string.IsNullOrEmpty(jobRequestCar.MileageOut?.ToString()) ? "" : ConvertToThaiDate(jobRequestCar.ReturnDate)),
+                    returnTime = (string.IsNullOrEmpty(jobRequestCar.MileageOut?.ToString()) ? "" : jobRequestCar.ReturnTime?.ToString("HH:mm")),
+                    imageempname1 = (string.IsNullOrEmpty(jobRequestCar.MileageOut?.ToString()) ? "" : jobRequestCar.ImageEmpName),
+                    @* issueDate = ConvertToThaiDate(jobRequestCar.IssueDate) ?? "", *@
+                    @* issueTime = jobRequestCar.IssueTime?.ToString("HH:mm") ?? "", *@
+                    @* returnDate = ConvertToThaiDate(jobRequestCar.ReturnDate) ?? "",
+                    returnTime = jobRequestCar.ReturnTime?.ToString("HH:mm") ?? "", *@
+                    numOil = jobRequestCar.NumOil.ToString() ,
+                    mileageOut = jobRequestCar.MileageOut ?? "",
+                    mileageBack = jobRequestCar.MileageBack ?? "",
+                    price = jobRequestCar.Price ?? "",
+                };
+
+                var pdfUrl = await JS.InvokeAsync<string>("generateOperativeNotePDF", patientData2);
+                await JS.InvokeVoidAsync("open", pdfUrl, "_blank");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error generating PDF: {ex.Message}");
+        }
+    }
+    private string ConvertToThaiDate(DateOnly? date)
+    {
+        if (date.HasValue)
+        {
+            var dateValue = date.Value;
+            var thaiYear = dateValue.Year + 543;
+            return $"{dateValue:dd} {GetThaiMonth1(dateValue.Month)} {thaiYear}";
+        }
+        return "";
+    }
+     private string ConvertToThaiDate1(string dateStr)
+    {
+        if (DateTime.TryParse(dateStr, out var date))
+        {
+            var thaiYear = date.Year + 543;
+            return $"{date:dd} {GetThaiMonth1(date.Month)} {thaiYear}";
+        }
+        return dateStr;
+    }
+    private string ConvertToTime(string timeStr)
+    {
+        // ลองแปลงจาก string เป็น DateTime ก่อน
+        if (DateTime.TryParse(timeStr, out var dateTime))
+        {
+            // ถ้าแปลงได้ ให้คืนค่าในรูปแบบ hh:mm
+            return $"{dateTime:HH:mm}";
+        }
+        
+        // ลองแปลงจาก TimeOnly ถ้าเป็นเฉพาะเวลา
+        if (TimeOnly.TryParse(timeStr, out var timeOnly))
+        {
+            return $"{timeOnly:HH:mm}";
+        }
+        
+        // ถ้าแปลงไม่ได้ ให้คืนค่าว่าง
+        return "";
+    }
+    private string ConvertToThaiDay(DateOnly? date)
+    {
+        if (date.HasValue)
+        {
+            var dateValue = date.Value;
+            var thaiYear = dateValue.Year + 543;
+            return $"{dateValue:dd}";
+        }
+        return "";
+    }
+    private string ConvertToThaiMonth(DateOnly? date)
+    {
+        if (date.HasValue)
+        {
+            var dateValue = date.Value;
+            var thaiYear = dateValue.Year + 543;
+            return $"{GetThaiMonth1(dateValue.Month)}";
+        }
+        return "";
+    }
+    private string ConvertToThaiYear(DateOnly? date)
+    {
+        if (date.HasValue)
+        {
+            var dateValue = date.Value;
+            var thaiYear = dateValue.Year + 543;
+            return $"{thaiYear}";
+        }
+        return "";
+    }
+
+    private string GetThaiMonth1(int month)
+    {
+        var thaiMonths = new[] { "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", 
+                                "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม" };
+        return thaiMonths[month - 1];
+    }
+   
+}
+
+<script>
+    // เพิ่ม JavaScript function สำหรับ confirmation
+    window.showCancelConfirmation = async () => {
+        const result = await Swal.fire({
+            title: 'ยืนยันการยกเลิกงาน',
+            text: 'คุณแน่ใจว่าต้องการยกเลิกงานนี้? การดำเนินการนี้จะเปลี่ยนสถานะเป็น "ยกเลิก"',
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'ใช่, ยกเลิกงาน',
+            cancelButtonText: 'ไม่ยกเลิก',
+            confirmButtonColor: '#d33',
+            cancelButtonColor: '#3085d6'
+        });
+        
+        // Return boolean ตรงๆ
+        return result.isConfirmed;
+    };
+    
+    // สำหรับแสดงการแจ้งเตือนจาก SignalR
+    window.showSignalRNotification = function(message) {
+        // ตรวจสอบว่า SweetAlert 2 พร้อมใช้งานหรือไม่
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'info',
+                title: message,
+                showConfirmButton: false,
+                timer: 3000,
+                timerProgressBar: true,
+                didOpen: (toast) => {
+                    toast.addEventListener('mouseenter', Swal.stopTimer)
+                    toast.addEventListener('mouseleave', Swal.resumeTimer)
+                }
+            });
+        } else {
+            // Fallback: สร้าง notification element
+            const notification = document.createElement('div');
+            notification.className = 'alert alert-info alert-dismissible fade show signalr-notification';
+            notification.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                z-index: 9999;
+                min-width: 300px;
+                animation: slideIn 0.3s ease-out;
+            `;
+            
+            notification.innerHTML = `
+                <i class="fas fa-info-circle me-2"></i>
+                <strong>อัพเดท!</strong> ${message}
+                <button type="button" class="btn-close" onclick="this.parentElement.remove()"></button>
+            `;
+            
+            // ตรวจสอบว่ามี style นี้อยู่แล้วหรือไม่
+            if (!document.getElementById('signalr-notification-style')) {
+                const style = document.createElement('style');
+                style.id = 'signalr-notification-style';
+                // ใช้ backtick ที่ถูกต้องและ escape ให้เหมาะสม
+                style.textContent = `
+                    keyframes slideIn {
+                        from {
+                            transform: translateX(100%);
+                            opacity: 0;
+                        }
+                        to {
+                            transform: translateX(0);
+                            opacity: 1;
+                        }
+                    }
+                `;
+                document.head.appendChild(style);
+            }
+            
+            document.body.appendChild(notification);
+            
+            // ลบ notification หลังจาก 5 วินาที
+            setTimeout(() => {
+                if (notification.parentElement) {
+                    notification.remove();
+                }
+            }, 5000);
+        }
+    };
+</script>

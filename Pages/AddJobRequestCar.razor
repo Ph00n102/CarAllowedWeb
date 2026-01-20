@@ -1,0 +1,794 @@
+@page "/add"
+@using CarAllowedWeb.Dtos
+@using CarAllowedWeb.Services
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components
+@using System.Text.Json
+@using Microsoft.AspNetCore.SignalR.Client
+@inject HttpClient _http
+@inject NavigationManager _navManager
+@inject IJSRuntime JS
+@inject JobRequestHubService hubService
+
+
+<div class="container-fluid px-4 mt-4">
+    <div class="row">
+        <div class="col-lg-1 col-md-12"></div>
+        
+        <div class="col-lg-10 col-md-12 mb-4">
+            <div class="card">
+                <div class="card-body">
+                    <!-- แถวที่ 1 -->
+                    <div class="row align-items-center g-2 mb-4">
+                        <div class="col-md-3">
+                            <h3 class="page-title mb-0"><i class="bi bi-car-front me-2"></i>เพิ่มรายการขอใช้รถ</h3>
+                        </div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">วันที่ทำใบ</label>
+                        </div>
+                        <div class="col-sm-2">
+                            <input type="date" class="form-control" 
+                                   value="@dateNow.ToString("yyyy-MM-dd")"
+                                   @onchange="@((ChangeEventArgs e) => HandleDateChange(e, "dateNow"))" />
+                        </div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">เวลาทำใบ</label>
+                        </div>
+                        <div class="col-sm-2">
+                            @* <input type="time" class="form-control" 
+                                   value="@timeNow.ToString("HH:mm")"
+                                   @onchange="@((ChangeEventArgs e) => HandleTimeChange(e, "timeNow"))" step="60"  /> *@
+                            <input type="time" class="form-control" value="@timeNow.ToString("HH\\:mm")"step="60" @onchange="@((ChangeEventArgs e) => HandleTimeChange(e, "timeNow"))" />
+                        </div>
+                    </div>
+
+                    <!-- แถวที่ 2 -->
+                    <div class="row align-items-center g-2 mb-4">
+                        <div class="col-auto">
+                            <label class="form-label mb-0">ผู้ขอใช้รถ</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.Requester" 
+                                   placeholder="กรุณากรอกชื่อผู้ขอใช้รถ" />
+                            @if (HasError("Requester"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("Requester")</div>
+                            }
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">ตำแหน่ง</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.Position" 
+                                   placeholder="กรุณากรอกตำแหน่ง" />
+                            @if (HasError("DepartmentId"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("Position")</div>
+                            }
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">หน่วยงาน</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.DepartmentId" 
+                                   placeholder="กรุณากรอกหน่วยงาน" />
+                            @if (HasError("DepartmentId"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("DepartmentId")</div>
+                            }
+                        </div>
+                    </div>
+                    <div class="row align-items-center g-2 mb-4">
+                        <div class="col-auto">
+                            <label class="form-label mb-0">พร้อมด้วย</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.AlongWith" 
+                                   placeholder="กรุณากรอกพร้อมด้วย" />
+                            @if (HasError("AlongWith"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("AlongWith")</div>
+                            }
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">ต้นทาง</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.Origin" 
+                                   placeholder="กรุณากรอกต้นทาง" />
+                            @if (HasError("Origin"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("Origin")</div>
+                            }
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">ปลายทาง</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.Destination" 
+                                   placeholder="กรุณากรอกปลายทาง" />
+                            @if (HasError("Destination"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("Destination")</div>
+                            }
+                        </div>
+                        
+                    </div>
+
+                    <!-- แถวที่ 3 -->
+                    <div class="row align-items-center g-2 mb-4">
+                        <div class="col-auto">
+                            <label class="form-label mb-0">อำเภอ/เขต</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.District" 
+                                   placeholder="กรุณากรอกอำเภอ/เขต" />
+                            @if (HasError("Origin"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("Origin")</div>
+                            }
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">จังหวัด</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.Province" 
+                                   placeholder="กรุณากรอกจังหวัด" />
+                            @if (HasError("Destination"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("Destination")</div>
+                            }
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">เพื่อ</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.For" 
+                                   placeholder="เพื่อ" />
+                            @if (HasError("For"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("For")</div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- แถวที่ 4 -->
+                    <div class="row align-items-center g-2 mb-4">
+                        <div class="col-auto">
+                            <label class="form-label mb-0">วันที่เริ่มงาน</label>
+                        </div>
+                        <div class="col-sm-2">
+                            <input type="date" class="form-control"
+                                   value="@startDate.ToString("yyyy-MM-dd")"
+                                   @onchange="@((ChangeEventArgs e) => HandleDateChange(e, "startDate"))" />
+                        </div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">เวลาเริ่มงาน</label>
+                        </div>
+                        <div class="col-sm-2">
+                            <input type="time" class="form-control"
+                                   value="@startTime.ToString("HH\\:mm")"
+                                   @onchange="@((ChangeEventArgs e) => HandleTimeChange(e, "startTime"))" />
+                        </div>
+                         <div class="col-auto">
+                            <label class="form-label mb-0">วันที่สิ้นสุดงาน</label>
+                        </div>
+                        <div class="col-sm-2">
+                            <input type="date" class="form-control"
+                                   value="@endDate.ToString("yyyy-MM-dd")"
+                                   @onchange="@((ChangeEventArgs e) => HandleDateChange(e, "endDate"))" />
+                        </div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">เวลาสิ้นสุดงาน</label>
+                        </div>
+                        <div class="col-sm-2">
+                            <input type="time" class="form-control"
+                                   value="@endTime.ToString("HH\\:mm")"
+                                   @onchange="@((ChangeEventArgs e) => HandleTimeChange(e, "endTime"))" />
+                        </div>
+                    </div>
+
+                    <!-- แถวที่ 5 -->
+                    @* <div class="row align-items-center g-2 mb-4">
+                        <div class="col-auto">
+                            <label class="form-label mb-0">วันที่สิ้นสุดงาน</label>
+                        </div>
+                        <div class="col-sm-2">
+                            <input type="date" class="form-control"
+                                   value="@endDate.ToString("yyyy-MM-dd")"
+                                   @onchange="@((ChangeEventArgs e) => HandleDateChange(e, "endDate"))" />
+                        </div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">เวลาสิ้นสุดงาน</label>
+                        </div>
+                        <div class="col-sm-2">
+                            <input type="time" class="form-control"
+                                   value="@endTime.ToString("HH\\:mm")"
+                                   @onchange="@((ChangeEventArgs e) => HandleTimeChange(e, "endTime"))" />
+                        </div>
+                    </div> *@
+
+                    <!-- แถวที่ 6 -->
+                    <div class="row align-items-center g-2 mb-4">
+                        <div class="col-auto">
+                            <label class="form-label mb-0">สถาที่ให้ไปรับ</label>
+                        </div>
+                        <div class="col-sm-2">
+                            <input type="text" class="form-control" @bind="jobRequest.Location" 
+                                   placeholder="สถาที่ให้ไปรับ" />
+                            @if (HasError("Location"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("Location")</div>
+                            }
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">เวลาให้มารับ</label>
+                        </div>
+                        <div class="col-sm-2">
+                            <input type="time" class="form-control"
+                                   value="@locationTime.ToString("HH\\:mm")"
+                                   @onchange="@((ChangeEventArgs e) => HandleTimeChange(e, "locationTime"))" />
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">จำนวนคน</label>
+                        </div>
+                        <div class="col-sm-1">
+                            <input type="number" class="form-control" @bind="jobRequest.NumPer" />
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">เบอร์ติดต่อ</label>
+                        </div>
+                        <div class="col-sm-2">
+                            <input type="text" class="form-control" @bind="jobRequest.Tel" 
+                                   placeholder="เบอร์โทรศัพท์" />
+                            @if (HasError("Tel"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("Tel")</div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- แถวที่ 7 -->
+                    <div class="row align-items-center g-2 mb-4">
+                        
+                        <div class="col-auto">
+                            <label class="form-label mb-0">ผู้ขออนุญาต</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.PerApplicant" 
+                                   placeholder="กรุณากรอกผู้ขออนุญาต" />
+                            @if (HasError("PerApplicant"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("PerApplicant")</div>
+                            }
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">ตำแหน่งผู้ขออนุญาต</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <input type="text" class="form-control" @bind="jobRequest.PerPosition" 
+                                   placeholder="กรุณากรอกตำแหน่งผู้ขออนุญาต" />
+                            @if (HasError("PerPosition"))
+                            {
+                                <div class="text-danger small">@GetErrorMessage("PerPosition")</div>
+                            }
+                        </div>
+                        <div class="col-auto"><label class="form-label mb-0"> </label></div>
+                        <div class="col-auto">
+                            <label class="form-label mb-0">หมายเหตุ</label>
+                        </div>
+                        <div class="col-sm-3">
+                            <textarea class="form-control w-90" rows="2" @bind="jobRequest.Note"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- แถวที่ 8: อัพโหลดรูปภาพ -->
+                    <div class="row align-items-center g-2 mb-4">
+                        <div class="col-auto">
+                            <label class="form-label mb-0">อัพโหลดรูปภาพ</label>
+                        </div>
+                        <div class="col-sm-4">
+                            <InputFile OnChange="@HandleFileUpload" multiple class="form-control" />
+                            <small class="form-text text-muted">สามารถอัพโหลดได้หลายรูป</small>
+                            
+                            @if (uploadedFiles.Any())
+                            {
+                                <div class="mt-2">
+                                    <h6>ไฟล์ที่เลือก:</h6>
+                                    <ul class="list-group">
+                                        @foreach (var file in uploadedFiles)
+                                        {
+                                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                                @file.Name
+                                                <button type="button" class="btn btn-sm btn-danger" @onclick="() => RemoveFile(file)">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- แถวที่ 9: ปุ่มดำเนินการ -->
+                    <div class="form-row row mb-2">
+                        <div class="col-sm-2 pe-1"></div>
+                        <div class="col-sm-4"></div>
+                        <div class="col-sm-2"></div>
+                        <div class="col-sm-3 pe-1">
+                            <button class="btn info custom-save-btn" @onclick="HandleSubmit" disabled="@isSubmitting">
+                                @if (isSubmitting)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                    <span>กำลังบันทึก...</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-floppy-fill"></i>
+                                    <span>บันทึก</span>
+                                }
+                            </button>
+                            <button class="btn red custom-save-btn" @onclick="Cancel">
+                                <i class="bi bi-x-circle-fill"></i>
+                                <span>ยกเลิก</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-1 col-md-12"></div>
+    </div>
+</div>
+
+@code {
+    private JobRequestCarDto jobRequest = new();
+    private List<IBrowserFile> uploadedFiles = new();
+    
+    private DateOnly dateNow = DateOnly.FromDateTime(DateTime.Now);
+    private DateOnly startDate = DateOnly.FromDateTime(DateTime.Now);
+    private DateOnly endDate = DateOnly.FromDateTime(DateTime.Now);
+    private TimeOnly timeNow = TimeOnly.FromDateTime(DateTime.Now);
+    private TimeOnly startTime = new TimeOnly(8, 0);
+    private TimeOnly endTime = new TimeOnly(17, 0);
+    private TimeOnly locationTime = new TimeOnly(6, 0);
+    
+    private bool isSubmitting = false;
+    private Dictionary<string, string> validationErrors = new();
+
+    private HubConnection? hubConnection;
+    private bool isSignalRConnected = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // ตั้งค่าเริ่มต้น
+        jobRequest = new JobRequestCarDto
+        {
+            JobStatusId = 1,
+            GarageId = 0,
+            ImageEmpId = 0,
+            NumPer = 0
+        };
+        // กำหนดค่าเริ่มต้นเป็น 24-hour format
+        timeNow = new TimeOnly(DateTime.Now.Hour, DateTime.Now.Minute);
+        startTime = new TimeOnly(8, 0); // 08:00
+        endTime = new TimeOnly(17, 0);  // 17:00
+        locationTime = new TimeOnly(6, 0);  // 17:00
+        UpdateJobRequestTimes();
+        
+        // เริ่มต้น SignalR connection
+        await hubService.InitializeAsync();
+        hubService.OnChange += StateHasChanged;
+    }
+
+    private async Task InitializeSignalR()
+    {
+        try
+        {
+            // ใช้ URL แบบ absolute
+           var hubUrl = "http://localhost:5211/jobRequestHub";
+            
+            hubConnection = new HubConnectionBuilder()
+                .WithUrl(hubUrl)
+                .WithAutomaticReconnect()
+                .Build();
+
+            // ตั้งค่า event handlers
+            hubConnection.Reconnected += connectionId =>
+            {
+                isSignalRConnected = true;
+                Console.WriteLine($"SignalR Reconnected: {connectionId}");
+                return Task.CompletedTask;
+            };
+
+            hubConnection.Reconnecting += error =>
+            {
+                isSignalRConnected = false;
+                Console.WriteLine($"SignalR Reconnecting: {error?.Message}");
+                return Task.CompletedTask;
+            };
+
+            hubConnection.Closed += error =>
+            {
+                isSignalRConnected = false;
+                Console.WriteLine($"SignalR Closed: {error?.Message}");
+                return Task.CompletedTask;
+            };
+
+            // เริ่มการเชื่อมต่อ
+            await hubConnection.StartAsync();
+            isSignalRConnected = true;
+            
+            Console.WriteLine("SignalR Connected in Add page");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"SignalR Connection Error in Add page: {ex.Message}");
+            isSignalRConnected = false;
+        }
+    }
+
+    private void HandleDateChange(ChangeEventArgs e, string fieldName)
+    {
+        var dateString = e.Value?.ToString();
+        if (!string.IsNullOrEmpty(dateString))
+        {
+            try
+            {
+                var date = DateOnly.Parse(dateString);
+                switch (fieldName)
+                {
+                    case "dateNow":
+                        dateNow = date;
+                        break;
+                    case "startDate":
+                        startDate = date;
+                        break;
+                    case "endDate":
+                        endDate = date;
+                        break;
+                }
+            }
+            catch
+            {
+                // ถ้า parse ไม่ได้ใช้ค่าปัจจุบัน
+            }
+        }
+    }
+    private void HandleTimeChange(ChangeEventArgs e, string fieldName)
+    {
+        var timeString = e.Value?.ToString();
+        if (!string.IsNullOrEmpty(timeString))
+        {
+            // Input type="time" จะส่งค่ามาในรูปแบบ "HH:mm"
+            // แต่ถ้าเป็นเบราว์เซอร์บางตัวอาจมีปัญหา
+            var formats = new[] { "HH:mm", "H:mm", "hh:mm tt", "h:mm tt" };
+            
+            if (TimeOnly.TryParseExact(timeString, formats, 
+                System.Globalization.CultureInfo.InvariantCulture, 
+                System.Globalization.DateTimeStyles.None, 
+                out var time))
+            {
+                SetTimeValue(fieldName, time);
+            }
+        }
+    }
+    
+    private void SetTimeValue(string fieldName, TimeOnly time)
+    {
+        switch (fieldName)
+        {
+            case "timeNow":
+                timeNow = time;
+                break;
+            case "startTime":
+                startTime = time;
+                break;
+            case "endTime":
+                endTime = time;
+                break;
+            case "locationTime":
+                locationTime = time;
+                break;
+        }
+        
+        UpdateJobRequestTimes();
+        StateHasChanged();
+    }
+    
+    private void UpdateJobRequestTimes()
+    {
+        // บังคับใช้รูปแบบ 24 ชั่วโมง
+        jobRequest.TimeNow = timeNow.ToString("HH:mm");
+        jobRequest.StartTime = startTime.ToString("HH:mm");
+        jobRequest.EndTime = endTime.ToString("HH:mm");
+        jobRequest.LocationTime = locationTime.ToString("HH:mm");
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.InvokeVoidAsync("set24HourFormat");
+        }
+    }
+
+    private async Task HandleFileUpload(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            foreach (var file in e.GetMultipleFiles())
+            {
+                uploadedFiles.Add(file);
+            }
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorMessage($"เกิดข้อผิดพลาดในการอัพโหลดไฟล์: {ex.Message}");
+        }
+    }
+
+    private void RemoveFile(IBrowserFile file)
+    {
+        uploadedFiles.Remove(file);
+        StateHasChanged();
+    }
+
+    private bool HasError(string fieldName)
+    {
+        return validationErrors.ContainsKey(fieldName);
+    }
+
+    private string GetErrorMessage(string fieldName)
+    {
+        return validationErrors.ContainsKey(fieldName) ? validationErrors[fieldName] : "";
+    }
+
+    private bool ValidateForm()
+    {
+        validationErrors.Clear();
+        
+        if (string.IsNullOrWhiteSpace(jobRequest.Requester))
+            validationErrors["Requester"] = "ผู้ขอใช้รถจำเป็นต้องกรอก";
+        
+        if (string.IsNullOrWhiteSpace(jobRequest.DepartmentId))
+            validationErrors["DepartmentId"] = "หน่วยงานจำเป็นต้องกรอก";
+
+        if (string.IsNullOrWhiteSpace(jobRequest.Position))
+            validationErrors["Position"] = "ตำแหน่งจำเป็นต้องกรอก";
+        if (string.IsNullOrWhiteSpace(jobRequest.PerApplicant))
+            validationErrors["DepartmentId"] = "ผู้ขออนุญาตจำเป็นต้องกรอก";
+
+        if (string.IsNullOrWhiteSpace(jobRequest.PerPosition))
+            validationErrors["Position"] = "ตำแหน่งผู้ขออนุญาตจำเป็นต้องกรอก";
+
+        if (string.IsNullOrWhiteSpace(jobRequest.District))
+            validationErrors["District"] = "อำเภอจำเป็นต้องกรอก";
+
+        if (string.IsNullOrWhiteSpace(jobRequest.Province))
+            validationErrors["Province"] = "จังหวัดจำเป็นต้องกรอก";
+
+        if (string.IsNullOrWhiteSpace(jobRequest.AlongWith))
+            validationErrors["AlongWith"] = "พร้อมด้วยเป็นต้องกรอก";
+        
+        if (string.IsNullOrWhiteSpace(jobRequest.Origin))
+            validationErrors["Origin"] = "ต้นทางจำเป็นต้องกรอก";
+        
+        if (string.IsNullOrWhiteSpace(jobRequest.Destination))
+            validationErrors["Destination"] = "ปลายทางจำเป็นต้องกรอก";
+        
+        if (string.IsNullOrWhiteSpace(jobRequest.Tel))
+            validationErrors["Tel"] = "เบอร์ติดต่อจำเป็นต้องกรอก";
+
+        if (string.IsNullOrWhiteSpace(jobRequest.For))
+            validationErrors["For"] = "เพื่อจำเป็นต้องกรอก";
+
+        if (string.IsNullOrWhiteSpace(jobRequest.Location))
+            validationErrors["Location"] = "สถานที่ให้ไปรับเป็นต้องกรอก";
+        
+        return validationErrors.Count == 0;
+    }
+
+    private async Task HandleSubmit()
+    {
+        if (!ValidateForm())
+        {
+            StateHasChanged();
+            await ShowErrorMessage("กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน");
+            return;
+        }
+
+        isSubmitting = true;
+        
+        try
+        {
+            // เตรียมข้อมูลสำหรับส่ง
+            jobRequest.DateNow = dateNow.ToString("yyyy-MM-dd");
+            jobRequest.TimeNow = timeNow.ToString("HH:mm");
+            jobRequest.StartDate = startDate.ToString("yyyy-MM-dd");
+            jobRequest.StartTime = startTime.ToString("HH:mm");
+            jobRequest.EndDate = endDate.ToString("yyyy-MM-dd");
+            jobRequest.EndTime = endTime.ToString("HH:mm");
+            jobRequest.LocationTime = locationTime.ToString("HH:mm");
+            
+            // ตั้งค่า EDateNow และ ETimeNow เป็นค่าปัจจุบัน
+            jobRequest.EDateNow = DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd");
+            jobRequest.ETimeNow = TimeOnly.FromDateTime(DateTime.Now).ToString("HH:mm");
+            
+            // ตรวจสอบค่า null และกำหนดค่าดีฟอลต์
+            if (jobRequest.JobStatusId == null) jobRequest.JobStatusId = 1;
+            if (jobRequest.GarageId == null) jobRequest.GarageId = 0;
+            if (jobRequest.ImageEmpId == null) jobRequest.ImageEmpId = 0;
+            if (jobRequest.NumPer == null) jobRequest.NumPer = 0;
+
+            // ตรวจสอบค่าเบอร์โทรศัพท์
+            jobRequest.Tel = jobRequest.Tel?.Trim();
+
+            // สร้าง FormData สำหรับส่งไฟล์
+            using var formData = new MultipartFormDataContent();
+            
+            // เพิ่มข้อมูลใน FormData
+            formData.Add(new StringContent(jobRequest.DateNow ?? ""), "dateNow");
+            formData.Add(new StringContent(jobRequest.TimeNow ?? ""), "timeNow");
+            formData.Add(new StringContent(jobRequest.EDateNow ?? ""), "eDateNow");
+            formData.Add(new StringContent(jobRequest.ETimeNow ?? ""), "eTimeNow");
+            formData.Add(new StringContent(jobRequest.Requester ?? ""), "requester");
+            formData.Add(new StringContent(jobRequest.DepartmentId ?? ""), "departmentId");
+            formData.Add(new StringContent(jobRequest.Position ?? ""), "Position");
+            formData.Add(new StringContent(jobRequest.PerApplicant ?? ""), "PerApplicant");
+            formData.Add(new StringContent(jobRequest.PerPosition ?? ""), "PerPosition");
+            formData.Add(new StringContent(jobRequest.District ?? ""), "District");
+            formData.Add(new StringContent(jobRequest.Province ?? ""), "Province");
+            formData.Add(new StringContent(jobRequest.AlongWith ?? ""), "AlongWith");
+            formData.Add(new StringContent(jobRequest.Origin ?? ""), "origin");
+            formData.Add(new StringContent(jobRequest.Destination ?? ""), "destination");
+            formData.Add(new StringContent(jobRequest.StartDate ?? ""), "startDate");
+            formData.Add(new StringContent(jobRequest.StartTime ?? ""), "startTime");
+            formData.Add(new StringContent(jobRequest.EndDate ?? ""), "endDate");
+            formData.Add(new StringContent(jobRequest.EndTime ?? ""), "endTime");
+            formData.Add(new StringContent(jobRequest.LocationTime ?? ""), "locationTime");
+            formData.Add(new StringContent(jobRequest.Tel ?? ""), "tel");
+            formData.Add(new StringContent(jobRequest.For ?? ""), "for");
+            formData.Add(new StringContent(jobRequest.Location ?? ""), "location");
+            formData.Add(new StringContent(jobRequest.NumPer?.ToString() ?? "0"), "numPer");
+            formData.Add(new StringContent(jobRequest.Note ?? ""), "note");
+            formData.Add(new StringContent(jobRequest.JobStatusId?.ToString() ?? "1"), "jobStatusId");
+            formData.Add(new StringContent(jobRequest.GarageId?.ToString() ?? "0"), "garageId");
+            formData.Add(new StringContent(jobRequest.ImageEmpId?.ToString() ?? "0"), "imageEmpId");
+
+            // เพิ่มไฟล์รูปภาพ
+            foreach (var file in uploadedFiles)
+            {
+                try
+                {
+                    var fileContent = new StreamContent(file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024));
+                    formData.Add(fileContent, "imageFiles", file.Name);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error adding file {file.Name}: {ex.Message}");
+                }
+            }
+
+            // ส่งข้อมูลไปยัง API
+            using var request = new HttpRequestMessage(HttpMethod.Post, "api/JobRequest/AddJobRequestCar")
+            {
+                Content = formData
+            };
+
+            var response = await _http.SendAsync(request);
+
+             if (response.IsSuccessStatusCode)
+            {
+                // อ่านข้อมูลที่บันทึกสำเร็จ
+                var responseData = await response.Content.ReadFromJsonAsync<JobRequestCarDto>();
+                
+                // ส่งผ่าน SignalR Service
+                if (hubService.IsConnected && responseData != null)
+                {
+                    await hubService.SendNewJobRequest(responseData);
+                    await hubService.SendJobRequestUpdate("มีการเพิ่มรายการขอใช้รถใหม่");
+                }
+
+                await ShowSuccessMessage("บันทึกข้อมูลสำเร็จ!");
+                await Task.Delay(1000);
+                _navManager.NavigateTo("/jobrequestcars");
+            }
+            else
+            {
+                // ลองอ่าน error ในรูปแบบ JSON เพื่อ debug
+                try
+                {
+                    var errorContent = await response.Content.ReadAsStringAsync();
+                    Console.WriteLine($"API Error Response: {errorContent}");
+                    
+                    // พยายาม parse error message
+                    var errorObj = JsonSerializer.Deserialize<JsonElement>(errorContent);
+                    var errorMessage = "เกิดข้อผิดพลาดในการบันทึกข้อมูล";
+                    
+                    if (errorObj.TryGetProperty("errors", out var errors))
+                    {
+                        var errorsString = JsonSerializer.Serialize(errors);
+                        errorMessage = $"เกิดข้อผิดพลาด: {errorsString}";
+                    }
+                    else if (errorObj.TryGetProperty("title", out var title))
+                    {
+                        errorMessage = title.GetString();
+                    }
+                    
+                    await ShowErrorMessage(errorMessage);
+                }
+                catch
+                {
+                    await ShowErrorMessage("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Exception: {ex.Message}");
+            Console.WriteLine($"Stack Trace: {ex.StackTrace}");
+            await ShowErrorMessage($"เกิดข้อผิดพลาด: {ex.Message}");
+        }
+        finally
+        {
+            isSubmitting = false;
+            StateHasChanged();
+        }
+    }
+
+   public async ValueTask DisposeAsync()
+    {
+        hubService.OnChange -= StateHasChanged;
+    }
+
+    private void Cancel()
+    {
+        _navManager.NavigateTo("/jobrequestcars");
+    }
+
+    private async Task ShowSuccessMessage(string message)
+    {
+        await JS.InvokeVoidAsync("Swal.fire", new
+        {
+            icon = "success",
+            title = "สำเร็จ",
+            text = message,
+            confirmButtonText = "ตกลง"
+        });
+    }
+
+    private async Task ShowErrorMessage(string message)
+    {
+        await JS.InvokeVoidAsync("Swal.fire", new
+        {
+            icon = "error",
+            title = "เกิดข้อผิดพลาด",
+            text = message,
+            confirmButtonText = "ตกลง"
+        });
+    }
+}
+
+<script>
+    function set24HourFormat() {
+        // ตั้งค่าเบราว์เซอร์ให้แสดงเวลาเป็น 24 ชั่วโมง
+        // วิธีนี้ขึ้นอยู่กับเบราว์เซอร์
+        const inputs = document.querySelectorAll('input[type="time"]');
+        inputs.forEach(input => {
+            input.step = 60; // ให้เลือกเป็นนาที
+        });
+    }
+</script>

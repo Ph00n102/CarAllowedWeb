@@ -1,0 +1,881 @@
+@page "/jobrequestcars1"
+@using CarAllowedWeb.Dtos
+@using CarAllowedWeb.Models
+@using System.Net.Http.Headers
+@inject HttpClient _http 
+@inject IHttpClientFactory _httpClientFactory
+@inject IJSRuntime JS
+@inject NavigationManager navManager
+
+<PageTitle>รายการขออนุญาตใช้รถยนต์</PageTitle>
+
+<!-- Header Section -->
+<div class="page-header">
+    <div class="header-content">
+        <div class="header-left">
+            <h1 class="page-title">
+                <i class="fas fa-car text-primary me-2"></i>
+                รายการขออนุญาตใช้รถยนต์
+            </h1>
+            <p class="page-subtitle">จัดการข้อมูลการขออนุญาตใช้รถยนต์ทั้งหมด</p>
+        </div>
+        <div class="header-right">
+            <button class="btn btn-success btn-add" @onclick="GoToAddPage">
+                <i class="fas fa-plus-circle me-2"></i>
+                <span class="btn-text">เพิ่มรายการใหม่</span>
+            </button>
+            <button class="btn btn-outline-primary btn-refresh" @onclick="RefreshData" title="รีเฟรชข้อมูล">
+                <i class="fas fa-sync-alt"></i>
+            </button>
+        </div>
+    </div>
+    
+    <!-- Stats Cards -->
+    <div class="stats-container">
+        <div class="stat-card">
+            <div class="stat-icon">
+                <i class="fas fa-file-alt text-primary"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number">@(jobRequestCars?.Count ?? 0)</div>
+                <div class="stat-label">ทั้งหมด</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon">
+                <i class="fas fa-clock text-warning"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number">@todayCount</div>
+                <div class="stat-label">วันนี้</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon">
+                <i class="fas fa-check-circle text-success"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number">@approvedCount</div>
+                <div class="stat-label">อนุมัติแล้ว</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon">
+                <i class="fas fa-hourglass-half text-info"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number">@pendingCount</div>
+                <div class="stat-label">รอดำเนินการ</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Loading State -->
+@if (isLoading)
+{
+    <div class="loading-overlay">
+        <div class="loading-content">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">กำลังโหลด...</span>
+            </div>
+            <p class="loading-text mt-3">กำลังโหลดข้อมูล...</p>
+            <p class="loading-subtext">กรุณารอสักครู่</p>
+        </div>
+    </div>
+}
+
+<!-- Error State -->
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="fas fa-exclamation-circle me-2"></i>
+        <strong>ผิดพลาด!</strong> @errorMessage
+        <button type="button" class="btn-close" @onclick="ClearError"></button>
+    </div>
+}
+
+<!-- Empty State -->
+@if (!isLoading && string.IsNullOrEmpty(errorMessage) && (jobRequestCars == null || !jobRequestCars.Any()))
+{
+    <div class="empty-state">
+        <div class="empty-icon">
+            <i class="fas fa-car fa-4x text-muted"></i>
+        </div>
+        <h3 class="empty-title">ไม่พบข้อมูลรายการขออนุญาตใช้รถยนต์</h3>
+        <p class="empty-description">
+            ยังไม่มีรายการขออนุญาตใช้รถยนต์ในระบบ<br>
+            คุณสามารถเพิ่มรายการแรกได้ทันที
+        </p>
+        <button class="btn btn-primary btn-lg mt-3" @onclick="GoToAddPage">
+            <i class="fas fa-plus me-2"></i>
+            เพิ่มรายการแรก
+        </button>
+    </div>
+}
+
+<!-- Data Table -->
+@if (!isLoading && string.IsNullOrEmpty(errorMessage) && jobRequestCars != null && jobRequestCars.Any())
+{
+    <div class="data-section">
+        <!-- Search and Filter Section (Mobile) -->
+        @* <div class="mobile-filter-section d-lg-none mb-3">
+            <div class="card">
+                <div class="card-body">
+                    <div class="row g-2">
+                        <div class="col-12">
+                            <div class="input-group search-box">
+                                <span class="input-group-text">
+                                    <i class="fas fa-search"></i>
+                                </span>
+                                <input type="text" class="form-control" placeholder="ค้นหา..." 
+                                       @bind="searchText" @bind:event="oninput" />
+                                @if (!string.IsNullOrEmpty(searchText))
+                                {
+                                    <button class="btn btn-outline-secondary" @onclick="ClearSearch">
+                                        <i class="fas fa-times"></i>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <select class="form-select form-select-sm" @bind="selectedStatus">
+                                <option value="">สถานะทั้งหมด</option>
+                                <option value="Pending">รออนุมัติ</option>
+                                <option value="Approved">อนุมัติแล้ว</option>
+                                <option value="Rejected">ปฏิเสธ</option>
+                                <option value="Draft">ร่าง</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <select class="form-select form-select-sm" @bind="sortBy">
+                                <option value="DateDesc">ใหม่ล่าสุด</option>
+                                <option value="DateAsc">เก่าที่สุด</option>
+                                <option value="Department">แผนก</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div> *@
+
+        <!-- Search and Filter Section (Desktop) -->
+        @* <div class="desktop-filter-section d-none d-lg-block mb-3">
+            <div class="card">
+                <div class="card-body">
+                    <div class="row g-3 align-items-end">
+                        <div class="col-md-4">
+                            <label class="form-label">ค้นหา</label>
+                            <div class="input-group search-box">
+                                <span class="input-group-text">
+                                    <i class="fas fa-search"></i>
+                                </span>
+                                <input type="text" class="form-control" placeholder="ค้นหาจากหมายเหตุ, แผนก, ผู้ขอ..." 
+                                       @bind="searchText" @bind:event="oninput" />
+                                @if (!string.IsNullOrEmpty(searchText))
+                                {
+                                    <button class="btn btn-outline-secondary" @onclick="ClearSearch">
+                                        <i class="fas fa-times"></i>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">สถานะ</label>
+                            <select class="form-select" @bind="selectedStatus">
+                                <option value="">สถานะทั้งหมด</option>
+                                <option value="Pending">รออนุมัติ</option>
+                                <option value="Approved">อนุมัติแล้ว</option>
+                                <option value="Rejected">ปฏิเสธ</option>
+                                <option value="Draft">ร่าง</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">เรียงตาม</label>
+                            <select class="form-select" @bind="sortBy">
+                                <option value="DateDesc">วันที่ใหม่ล่าสุด</option>
+                                <option value="DateAsc">วันที่เก่าที่สุด</option>
+                                <option value="Department">แผนก/ฝ่าย</option>
+                                <option value="Status">สถานะ</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2 text-end">
+                            <button class="btn btn-outline-secondary w-100" @onclick="ClearFilters">
+                                <i class="fas fa-filter-circle-xmark me-2"></i>
+                                ล้างตัวกรอง
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div> *@
+
+        <!-- Mobile Card View -->
+        <div class="mobile-card-view d-lg-none">
+            @foreach (var item in filteredJobRequestCars)
+            {
+                var status = GetStatusInfo(item);
+                <div class="card mb-3">
+                    <div class="card-body">
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <small class="text-muted">เลขที่รับ</small>
+                                <div class="fw-bold">@item.Id</div>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">วันที่ขออนุญาต</small>
+                                <div class="fw-bold">
+                                    @item.DateNow.Day @GetThaiMonth(item.DateNow.Month) @GetShortThaiYear(item.DateNow)
+                                </div>
+                            </div>
+                            <div class="col-12 mt-2">
+                                <small class="text-muted">เส้นทาง</small>
+                                <div class="fw-bold">
+                                    @item.Origin → @item.Destination
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">วันที่ไป</small>
+                                <div class="fw-bold">
+                                    @item.StartDate.Day @GetThaiMonth(item.StartDate.Month) @GetShortThaiYear(item.StartDate)
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">วันที่กลับ</small>
+                                <div class="fw-bold">
+                                    @item.EndDate.Day @GetThaiMonth(item.EndDate.Month) @GetShortThaiYear(item.EndDate)
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">ผู้โดยสาร</small>
+                                <div class="fw-bold">@item.NumPer คน</div>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">สถานะ</small>
+                                <span class="badge @status.Class">
+                                    @status.Text
+                                </span>
+                            </div>
+                            @if (item.ImageEmp != null)
+                            {
+                                <div class="col-6">
+                                    <small class="text-muted">คนขับ</small>
+                                    <div class="fw-bold">@item.ImageEmp.Name</div>
+                                </div>
+                            }
+                            @if (item.Garage != null)
+                            {
+                                <div class="col-6">
+                                    <small class="text-muted">รถ</small>
+                                    <div class="fw-bold">@item.Garage.CarRegistration</div>
+                                </div>
+                            }
+                            @if (!string.IsNullOrEmpty(item.Note))
+                            {
+                                <div class="col-12 mt-2">
+                                    <small class="text-muted">หมายเหตุ</small>
+                                    <div class="text-truncate" title="@item.Note">
+                                        @(item.Note.Length > 50 ? item.Note.Substring(0, 50) + "..." : item.Note)
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                        <div class="action-buttons mt-3">
+                            <button class="btn btn-sm btn-action btn-view" 
+                                    @onclick="() => ViewDetails(item.Id)"
+                                    title="ดูรายละเอียด">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                            <button class="btn btn-sm btn-action btn-edit" 
+                                    @onclick="() => EditItem(item.Id)"
+                                    title="แก้ไข">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button class="btn btn-sm btn-action btn-delete" 
+                                    @onclick="() => ConfirmDelete(item.Id)"
+                                    title="ยกเลิก">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                            <button class="btn btn-sm btn-action btn-print" 
+                                    @onclick="() => PrintItem(item.Id)"
+                                    title="พิมพ์">
+                                <i class="fas fa-print"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <!-- Desktop Table View -->
+        <div class="desktop-table-view d-none d-lg-block">
+            <div class="card table-card">
+                <div class="card-body" style="height: 100%; display: flex; flex-direction: column;">
+                    <div class="table-responsive" style="flex: 1; overflow-y: auto; max-height: 600px;">
+                        <table class="table table-hover" style="min-width: 1200px;">
+                            <thead>
+                                <tr class="table-header">
+                                    <th class="text-center" style="width:8%; white-space: normal; line-height: 1.2;">
+                                        <div>เลขที่รับ</div>
+                                    </th>
+                                    <th class="text-center" style="width:9%; white-space: normal; line-height: 1.2;">
+                                        <div>วันที่ขอ<br>อนุญาต</div>
+                                    </th>
+                                    <th class="text-center" style="width:17%; white-space: normal; line-height: 1.2;">
+                                        <div>สถานที่<br>ไปรับ</div>
+                                    </th>
+                                    <th class="text-center" style="width:17%; white-space: normal; line-height: 1.2;">
+                                        <div>สถานที่<br>วิ่งงาน</div>
+                                    </th>
+                                    <th class="text-center" style="width:10%; white-space: normal; line-height: 1.2;">
+                                        <div>วันที่ไป</div>
+                                    </th>
+                                    <th class="text-center" style="width:10%; white-space: normal; line-height: 1.2;">
+                                        <div>วันที่กลับ</div>
+                                    </th>
+                                    <th class="text-center" style="width:5%; white-space: normal; line-height: 1.2;">
+                                        <div>ผู้โดยสาร<br>/คน</div>
+                                    </th>
+                                    <th class="text-center" style="width:10%; white-space: normal; line-height: 1.2;">
+                                        <div>เจ้าหน้าที่<br>ขับรถ</div>
+                                    </th>
+                                    <th class="text-center" style="width:5%; white-space: normal; line-height: 1.2;">
+                                        <div>รถที่ใช้</div>
+                                    </th>
+                                    <th class="text-center" style="width:10%; white-space: normal; line-height: 1.2;">
+                                        <div>หมายเหตุ</div>
+                                    </th>
+                                    <th class="text-center" style="width:10%; white-space: normal; line-height: 1.2;">
+                                        <div>สถานะ</div>
+                                    </th>
+                                    <th class="text-center" style="white-space: nowrap; line-height: 1.2;">
+                                        <div>การดำเนินการ</div>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in filteredJobRequestCars)
+                                {
+                                    <tr class="table-row">
+                                        <td class="text-center align-middle">
+                                            <span class="index-number">@item.Id</span>
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            <div class="date-display">
+                                                <span class="date-day">@item.DateNow.Day</span>
+                                                <div class="date-month-year">
+                                                    <span class="date-month">@GetThaiMonth(item.DateNow.Month) @GetShortThaiYear(item.StartDate)</span>
+                                                    <span class="date-year">@GetThaiTimeFormat24H(item.StartTime)</span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="align-middle">
+                                            <span class="department-badge">
+                                                @item.Origin
+                                            </span>
+                                        </td>
+                                        <td class="align-middle">
+                                            <span class="department-badge">
+                                                @item.Destination
+                                            </span>
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            <div class="date-display">
+                                                <span class="date-day">@item.StartDate.Day</span>
+                                                <div class="date-month-year">
+                                                    <span class="date-month">@GetThaiMonth(item.StartDate.Month) @GetShortThaiYear(item.StartDate)</span>
+                                                    <span class="date-year">@GetThaiTimeFormat24H(item.StartTime)</span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            <div class="date-display">
+                                                <span class="date-day">@item.EndDate.Day</span>
+                                                <div class="date-month-year">
+                                                    <span class="date-month">@GetThaiMonth(item.EndDate.Month) @GetShortThaiYear(item.EndDate)</span>
+                                                    <span class="date-year">@GetThaiTimeFormat24H(item.EndTime)</span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            <span class="department-badge">
+                                                @item.NumPer
+                                            </span>
+                                        </td>
+                                        <td class="align-middle">
+                                           @if (item.ImageEmp != null)
+                                            {
+                                                <span class="driver-info">
+                                                    <i class="fas fa-user-tie me-1"></i>
+                                                    @item.ImageEmp.Name
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">
+                                                    <i class="fas fa-user-slash me-1"></i>
+                                                    ยังไม่ได้เลือก
+                                                </span>
+                                            }
+                                        </td>
+                                        <td class="text-center align-middle">
+                                             @if (item.Garage != null)
+                                            {
+                                                <span class="car-info">
+                                                    <i class="fas fa-car me-1"></i>
+                                                    @item.Garage.CarRegistration
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">
+                                                    <i class="fas fa-car me-1"></i>
+                                                    ยังไม่ได้เลือก
+                                                </span>
+                                            }
+                                        </td>
+                                        <td class="align-middle">
+                                            <div class="note-container">
+                                                @if (!string.IsNullOrEmpty(item.Note))
+                                                {
+                                                    <div class="note-text" title="@item.Note">
+                                                        @(item.Note.Length > 40 ? item.Note.Substring(0, 40) + "..." : item.Note)
+                                                    </div>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">
+                                                        ไม่มีหมายเหตุ
+                                                    </span>
+                                                }
+                                            </div>
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            @{
+                                                var status = GetStatusInfo(item);
+                                            }
+                                            <span class="status-badge @status.Class">
+                                                <i class="@status.Icon me-1"></i>
+                                                @status.Text
+                                            </span>
+                                        </td>
+                                        <td class="text-center align-middle">
+                                            <div class="action-buttons">
+                                                <button class="btn btn-action btn-view" 
+                                                        @onclick="() => ViewDetails(item.Id)"
+                                                        title="ดูรายละเอียด">
+                                                    <i class="fas fa-eye"></i>
+                                                </button>
+                                                <button class="btn btn-action btn-edit" 
+                                                        @onclick="() => EditItem(item.Id)"
+                                                        title="แก้ไข">
+                                                    <i class="fas fa-edit"></i>
+                                                </button>
+                                                <button class="btn btn-action btn-delete" 
+                                                        @onclick="() => ConfirmDelete(item.Id)"
+                                                        title="ยกเลิก">
+                                                    <i class="fas fa-trash"></i>
+                                                </button>
+                                                <button class="btn btn-action btn-print" 
+                                                        @onclick="() => PrintItem(item.Id)"
+                                                        title="พิมพ์">
+                                                    <i class="fas fa-print"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Pagination -->
+                    @if (totalPages > 1)
+                    {
+                        <div class="pagination-container" style="position: sticky; bottom: 0; background: white; z-index: 15; border-top: 1px solid #e9ecef; padding: 1rem;">
+                            <div class="pagination-info">
+                                แสดง @((currentPage - 1) * pageSize + 1)-@Math.Min(currentPage * pageSize, totalItems) จากทั้งหมด @totalItems รายการ
+                            </div>
+                            <nav aria-label="Page navigation">
+                                <ul class="pagination justify-content-center">
+                                    <li class="page-item @(currentPage == 1 ? "disabled" : "")">
+                                        <button class="page-link" @onclick="() => ChangePage(1)">
+                                            <i class="fas fa-angle-double-left"></i>
+                                        </button>
+                                    </li>
+                                    <li class="page-item @(currentPage == 1 ? "disabled" : "")">
+                                        <button class="page-link" @onclick="() => ChangePage(currentPage - 1)">
+                                            <i class="fas fa-angle-left"></i>
+                                        </button>
+                                    </li>
+                                    
+                                    @for (int i = startPage; i <= endPage; i++)
+                                    {
+                                        <li class="page-item @(i == currentPage ? "active" : "")">
+                                            <button class="page-link" @onclick="() => ChangePage(i)">@i</button>
+                                        </li>
+                                    }
+                                    
+                                    <li class="page-item @(currentPage == totalPages ? "disabled" : "")">
+                                        <button class="page-link" @onclick="() => ChangePage(currentPage + 1)">
+                                            <i class="fas fa-angle-right"></i>
+                                        </button>
+                                    </li>
+                                    <li class="page-item @(currentPage == totalPages ? "disabled" : "")">
+                                        <button class="page-link" @onclick="() => ChangePage(totalPages)">
+                                            <i class="fas fa-angle-double-right"></i>
+                                        </button>
+                                    </li>
+                                </ul>
+                            </nav>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Mobile Pagination -->
+        @if (totalPages > 1)
+        {
+            <div class="mobile-pagination d-lg-none">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-12 text-center mb-2">
+                                <small class="text-muted">
+                                    แสดง @((currentPage - 1) * pageSize + 1)-@Math.Min(currentPage * pageSize, totalItems) จากทั้งหมด @totalItems รายการ
+                                </small>
+                            </div>
+                            <div class="col-12">
+                                <nav aria-label="Page navigation">
+                                    <ul class="pagination justify-content-center mb-0">
+                                        <li class="page-item @(currentPage == 1 ? "disabled" : "")">
+                                            <button class="page-link" @onclick="() => ChangePage(1)">
+                                                <i class="fas fa-angle-double-left"></i>
+                                            </button>
+                                        </li>
+                                        <li class="page-item @(currentPage == 1 ? "disabled" : "")">
+                                            <button class="page-link" @onclick="() => ChangePage(currentPage - 1)">
+                                                <i class="fas fa-angle-left"></i>
+                                            </button>
+                                        </li>
+                                        
+                                        <li class="page-item">
+                                            <button class="page-link" style="min-width: 80px;">
+                                                หน้า @currentPage/@totalPages
+                                            </button>
+                                        </li>
+                                        
+                                        <li class="page-item @(currentPage == totalPages ? "disabled" : "")">
+                                            <button class="page-link" @onclick="() => ChangePage(currentPage + 1)">
+                                                <i class="fas fa-angle-right"></i>
+                                            </button>
+                                        </li>
+                                        <li class="page-item @(currentPage == totalPages ? "disabled" : "")">
+                                            <button class="page-link" @onclick="() => ChangePage(totalPages)">
+                                                <i class="fas fa-angle-double-right"></i>
+                                            </button>
+                                        </li>
+                                    </ul>
+                                </nav>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<JobRequestCar>? jobRequestCars = new();
+    private List<JobRequestCar> filteredJobRequestCars = new();
+    private bool isLoading = true;
+    private bool showModaledit = false;
+    private string? errorMessage;
+    
+    // Stats
+    private int todayCount = 0;
+    private int approvedCount = 0;
+    private int pendingCount = 0;
+    
+    // Filter and Pagination
+    private string searchText = "";
+    private string selectedStatus = "";
+    private string sortBy = "DateDesc";
+    private int currentPage = 1;
+    private int pageSize = 10;
+    private int totalItems = 0;
+    private int totalPages = 0;
+    private int startPage = 1;
+    private int endPage = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+        CalculateStats();
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            isLoading = true;
+            errorMessage = null;
+            StateHasChanged();
+
+            var client = _httpClientFactory.CreateClient("BackEnd");
+            var response = await client.GetAsync("api/JobRequest/GetAllDay1");
+            
+            if (response.IsSuccessStatusCode)
+            {
+                jobRequestCars = await response.Content.ReadFromJsonAsync<List<JobRequestCar>>();
+                ApplyFilters();
+            }
+            else
+            {
+                errorMessage = "ไม่สามารถโหลดข้อมูลได้ กรุณาลองใหม่อีกครั้ง";
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            errorMessage = "ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้";
+            Console.WriteLine($"HTTP Error: {ex.Message}");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "เกิดข้อผิดพลาดในการโหลดข้อมูล";
+            Console.WriteLine($"Error: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        if (jobRequestCars == null) return;
+
+        var query = jobRequestCars.AsQueryable();
+
+        // Search
+        if (!string.IsNullOrEmpty(searchText))
+        {
+            query = query.Where(x => 
+                (!string.IsNullOrEmpty(x.Note) && x.Note.Contains(searchText, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(x.DepartmentId) && x.DepartmentId.Contains(searchText, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(x.Requester) && x.Requester.Contains(searchText, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(x.Origin) && x.Origin.Contains(searchText, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(x.Destination) && x.Destination.Contains(searchText, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        // Status filter
+        if (!string.IsNullOrEmpty(selectedStatus))
+        {
+            query = query.Where(x => 
+                x.JobStatus != null && 
+                x.JobStatus.Status != null && 
+                x.JobStatus.Status.Contains(selectedStatus));
+        }
+
+        // Sort
+        query = sortBy switch
+        {
+            "DateAsc" => query.OrderBy(x => x.DateNow),
+            "Department" => query.OrderBy(x => x.DepartmentId),
+            "Status" => query.OrderBy(x => x.JobStatus != null ? x.JobStatus.Status : ""),
+            _ => query.OrderByDescending(x => x.DateNow) // DateDesc
+        };
+
+        // Pagination
+        totalItems = query.Count();
+        totalPages = (int)Math.Ceiling((double)totalItems / pageSize);
+        
+        // Calculate pagination bounds
+        startPage = Math.Max(1, currentPage - 2);
+        endPage = Math.Min(totalPages, currentPage + 2);
+        
+        filteredJobRequestCars = query
+            .Skip((currentPage - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
+    }
+
+    private void CalculateStats()
+    {
+        if (jobRequestCars == null) return;
+        
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        todayCount = jobRequestCars.Count(x => x.DateNow == today);
+        
+        // Assuming there are status properties
+        // approvedCount = jobRequestCars.Count(x => x.Status == "Approved");
+        // pendingCount = jobRequestCars.Count(x => x.Status == "Pending");
+    }
+
+    private void ClearError()
+    {
+        errorMessage = null;
+    }
+
+    private void ClearSearch()
+    {
+        searchText = "";
+        ApplyFilters();
+    }
+
+    private void ClearFilters()
+    {
+        searchText = "";
+        selectedStatus = "";
+        sortBy = "DateDesc";
+        currentPage = 1;
+        ApplyFilters();
+    }
+
+    private async Task ChangePage(int page)
+    {
+        if (page < 1 || page > totalPages) return;
+        
+        currentPage = page;
+        ApplyFilters();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task RefreshData()
+    {
+        currentPage = 1;
+        await LoadData();
+    }
+
+    private void GoToAddPage()
+    {
+        navManager.NavigateTo("/jobrequestcars/create");
+    }
+
+    private void ViewDetails(int id)
+    {
+        navManager.NavigateTo($"/jobrequestcars/detail/{id}");
+    }
+
+    private void EditItem(int id)
+    {
+        navManager.NavigateTo($"/jobrequestcars/edit/{id}");
+    }
+
+    private async Task PrintItem(int id)
+    {
+        await JS.InvokeVoidAsync("window.open", $"/print/jobrequest/{id}", "_blank");
+    }
+
+    private async Task ConfirmDelete(int id)
+    {
+        var result = await JS.InvokeAsync<bool>("Swal.fire", new
+        {
+            title = "ยืนยันการลบ",
+            text = "คุณแน่ใจว่าต้องการลบรายการนี้? การดำเนินการนี้ไม่สามารถย้อนกลับได้",
+            icon = "warning",
+            showCancelButton = true,
+            confirmButtonText = "ใช่, ลบเลย",
+            cancelButtonText = "ยกเลิก",
+            confirmButtonColor = "#d33",
+            cancelButtonColor = "#3085d6"
+        });
+
+        if (result)
+        {
+            await DeleteItem(id);
+        }
+    }
+
+    private async Task DeleteItem(int id)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("BackEnd");
+            var response = await client.DeleteAsync($"api/JobRequest/{id}");
+            
+            if (response.IsSuccessStatusCode)
+            {
+                await JS.InvokeVoidAsync("Swal.fire", new
+                {
+                    title = "สำเร็จ!",
+                    text = "ลบรายการเรียบร้อยแล้ว",
+                    icon = "success",
+                    confirmButtonText = "ตกลง"
+                });
+                
+                await LoadData();
+            }
+            else
+            {
+                await JS.InvokeVoidAsync("Swal.fire", new
+                {
+                    title = "ผิดพลาด!",
+                    text = "ไม่สามารถลบรายการได้",
+                    icon = "error",
+                    confirmButtonText = "ตกลง"
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            await JS.InvokeVoidAsync("Swal.fire", new
+            {
+                title = "ข้อผิดพลาด",
+                text = $"เกิดข้อผิดพลาด: {ex.Message}",
+                icon = "error",
+                confirmButtonText = "ตกลง"
+            });
+        }
+    }
+
+    private (string Text, string Class, string Icon) GetStatusInfo(JobRequestCar item)
+    {
+        var status = item.JobStatus?.Status ?? "รอดำเนินการ";
+        
+        return status switch
+        {
+            "อนุมัติแล้ว" or "Approved" => ("อนุมัติแล้ว", "status-approved", "fas fa-check-circle"),
+            "ปฏิเสธ" or "Rejected" => ("ปฏิเสธ", "status-rejected", "fas fa-times-circle"),
+            "รอดำเนินการ" or "Pending" => ("รอดำเนินการ", "status-pending", "fas fa-hourglass-half"),
+            "ร่าง" or "Draft" => ("ร่าง", "status-draft", "fas fa-edit"),
+            "กำลังดำเนินการ" => ("กำลังดำเนินการ", "status-inprogress", "fas fa-spinner"),
+            "เสร็จสิ้น" => ("เสร็จสิ้น", "status-completed", "fas fa-flag-checkered"),
+            _ => (status, "status-unknown", "fas fa-question-circle")
+        };
+    }
+
+    private string GetThaiMonth(int month)
+    {
+        return month switch
+        {
+            1 => "ม.ค.",
+            2 => "ก.พ.",
+            3 => "มี.ค.",
+            4 => "เม.ย.",
+            5 => "พ.ค.",
+            6 => "มิ.ย.",
+            7 => "ก.ค.",
+            8 => "ส.ค.",
+            9 => "ก.ย.",
+            10 => "ต.ค.",
+            11 => "พ.ย.",
+            12 => "ธ.ค.",
+            _ => month.ToString()
+        };
+    }
+
+    private string GetThaiTimeFormat24H(TimeOnly time)
+    {
+        return $"เวลา {time.Hour:00}:{time.Minute:00} น.";
+    }
+
+    private string GetShortThaiYear(DateOnly date)
+    {
+        var thaiYear = date.Year + 543;
+        return thaiYear.ToString().Substring(2);
+    }
+}
